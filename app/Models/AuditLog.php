@@ -12,9 +12,11 @@ class AuditLog extends Model
 
     protected $fillable = [
         'user_id',
+        'company_id',
         'action',
         'entity_type',
         'entity_id',
+        'entity_uuid',
         'old_values_json',
         'new_values_json',
         'ip_address',

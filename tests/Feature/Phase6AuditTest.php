@@ -7,9 +7,11 @@ use App\Models\HrTransaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\UsesCompanyContext;
 
 class Phase6AuditTest extends TestCase
 {
+    use UsesCompanyContext;
     use RefreshDatabase;
 
     public function test_calculators_support_simulation_without_employee_but_saving_requires_one(): void
@@ -41,7 +43,7 @@ class Phase6AuditTest extends TestCase
 
     private function leave(): array
     {
-        $employee = Employee::create(['employee_number' => 'AUDIT', 'full_name' => 'Audit Employee', 'hire_date' => '2020-01-01', 'status' => 'active']);
+        $employee = Employee::create(['company_id' => $this->testCompany()->id, 'employee_number' => 'AUDIT', 'full_name' => 'Audit Employee', 'hire_date' => '2020-01-01', 'status' => 'active']);
         return ['transaction_type' => 'leave_settlement', 'employee_id' => $employee->id,
             'transaction_date' => '2026-10-18', 'leave_transaction_type' => 'annual_leave_pay',
             'opening_balance' => 20, 'accrued_days' => 10, 'used_days' => 5,

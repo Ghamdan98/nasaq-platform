@@ -6,9 +6,11 @@ use App\Models\Employee;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\UsesCompanyContext;
 
 class EstimateSettlementTest extends TestCase
 {
+    use UsesCompanyContext;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -39,7 +41,7 @@ class EstimateSettlementTest extends TestCase
 
     public function test_estimate_cannot_reference_registered_employee_or_be_saved_even_with_employee_id(): void
     {
-        $employee = Employee::create(['employee_number' => 'EST1', 'full_name' => 'موظف مسجل', 'hire_date' => '2020-01-01', 'basic_salary' => 50000, 'status' => 'active']);
+        $employee = Employee::create(['company_id' => $this->testCompany()->id, 'employee_number' => 'EST1', 'full_name' => 'موظف مسجل', 'hire_date' => '2020-01-01', 'basic_salary' => 50000, 'status' => 'active']);
         foreach (['/api/settlements/calculate', '/api/hr-transactions/calculate'] as $endpoint) {
             $this->postJson($endpoint, array_merge($this->payload(), ['employee_id' => $employee->id]))->assertUnprocessable()->assertJsonValidationErrors('employee_id');
             $this->postJson($endpoint, array_merge($this->payload(), ['contract_id' => 999]))->assertUnprocessable()->assertJsonValidationErrors('contract_id');
@@ -53,7 +55,7 @@ class EstimateSettlementTest extends TestCase
     {
         $payload = array_merge($this->payload(), ['calculation_mode' => 'employee']);
         $this->postJson('/api/settlements/calculate', $payload)->assertUnprocessable()->assertJsonValidationErrors('employee_id');
-        $employee = Employee::create(['employee_number' => 'EST2', 'full_name' => 'موظف مسجل', 'hire_date' => '2020-01-01', 'basic_salary' => 9000, 'status' => 'active']);
+        $employee = Employee::create(['company_id' => $this->testCompany()->id, 'employee_number' => 'EST2', 'full_name' => 'موظف مسجل', 'hire_date' => '2020-01-01', 'basic_salary' => 9000, 'status' => 'active']);
         $response = $this->postJson('/api/settlements/calculate', array_merge($payload, ['employee_id' => $employee->id]))->assertOk()->assertJsonPath('calculation_context.is_estimate', false)->assertJsonPath('calculation_context.can_save', true);
         $this->assertEquals(9000, $response->json('salary_base.gross_monthly_wage'));
         $this->assertDatabaseCount('hr_transactions', 0);

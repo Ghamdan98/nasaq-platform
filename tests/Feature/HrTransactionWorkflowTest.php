@@ -8,9 +8,11 @@ use App\Models\HrTransaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\UsesCompanyContext;
 
 class HrTransactionWorkflowTest extends TestCase
 {
+    use UsesCompanyContext;
     use RefreshDatabase;
 
     private User $hr;
@@ -118,6 +120,10 @@ class HrTransactionWorkflowTest extends TestCase
             'role' => 'reviewer',
             'permissions_json' => ['approve_legal_review_transaction'],
         ]);
+        $this->actingAs($reviewer, 'sanctum');
+        $reviewer->companyMemberships()
+            ->where('company_id', $this->testCompany()->id)
+            ->update(['permissions_json' => ['approve_legal_review_transaction']]);
 
         $this->actingAs($reviewer, 'sanctum')
             ->postJson($this->endpoint('approve'))
@@ -438,12 +444,14 @@ class HrTransactionWorkflowTest extends TestCase
     private function employeeAndContract(): array
     {
         $employee = Employee::create([
+            'company_id' => $this->testCompany()->id,
             'employee_number' => 'WF-'.uniqid(),
             'full_name' => 'Workflow User',
             'hire_date' => '2020-01-01',
             'status' => 'active',
         ]);
         $contract = Contract::create([
+            'company_id' => $employee->company_id,
             'employee_id' => $employee->id,
             'contract_type' => 'indefinite',
             'start_date' => '2020-01-01',

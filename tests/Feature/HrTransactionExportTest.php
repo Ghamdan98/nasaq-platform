@@ -11,9 +11,11 @@ use App\Services\HRTransactions\TransactionExportData;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use Tests\TestCase;
+use Tests\Support\UsesCompanyContext;
 
 class HrTransactionExportTest extends TestCase
 {
+    use UsesCompanyContext;
     use RefreshDatabase;
 
     public function test_authorized_hr_can_export_xlsx(): void
@@ -354,6 +356,7 @@ class HrTransactionExportTest extends TestCase
     private function employeeAndContract(): array
     {
         $employee = Employee::create([
+            'company_id' => $this->testCompany()->id,
             'employee_number' => 'EX-'.uniqid(),
             'full_name' => 'موظف اختبار',
             'job_title' => 'مدير',
@@ -362,6 +365,7 @@ class HrTransactionExportTest extends TestCase
             'status' => 'active',
         ]);
         $contract = Contract::create([
+            'company_id' => $employee->company_id,
             'employee_id' => $employee->id,
             'contract_type' => 'indefinite',
             'start_date' => '2020-01-01',

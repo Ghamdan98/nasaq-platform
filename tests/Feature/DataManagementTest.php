@@ -12,9 +12,11 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
+use Tests\Support\UsesCompanyContext;
 
 class DataManagementTest extends TestCase
 {
+    use UsesCompanyContext;
     use RefreshDatabase;
 
     private User $admin;
@@ -27,17 +29,17 @@ class DataManagementTest extends TestCase
         Storage::fake('local');
         $this->admin = User::factory()->create(['role' => 'admin']);
         $this->actingAs($this->admin, 'sanctum');
-        $this->employee = Employee::create(['employee_number' => 'MANAGE1', 'full_name' => 'موظف اختبار', 'company' => 'اختبار', 'hire_date' => '2020-01-01', 'status' => 'active']);
+        $this->employee = Employee::create(['company_id' => $this->testCompany()->id, 'employee_number' => 'MANAGE1', 'full_name' => 'موظف اختبار', 'company' => 'اختبار', 'hire_date' => '2020-01-01', 'status' => 'active']);
     }
 
     private function advance(): EmployeeAdvance
     {
-        return EmployeeAdvance::create(['employee_id' => $this->employee->id, 'company' => 'اختبار', 'reference_number' => 'A1', 'original_amount' => 5000, 'created_by' => $this->admin->id]);
+        return EmployeeAdvance::create(['company_id' => $this->employee->company_id, 'employee_id' => $this->employee->id, 'company' => 'اختبار', 'reference_number' => 'A1', 'original_amount' => 5000, 'created_by' => $this->admin->id]);
     }
 
     private function settlement(): HrTransaction
     {
-        return HrTransaction::create(['employee_id' => $this->employee->id, 'reference_number' => 'S1', 'transaction_type' => 'final_settlement', 'transaction_date' => now()->toDateString(), 'status' => 'calculated', 'created_by' => $this->admin->id, 'gross_amount' => 100, 'total_deductions' => 0, 'net_amount' => 100]);
+        return HrTransaction::create(['company_id' => $this->employee->company_id, 'employee_id' => $this->employee->id, 'reference_number' => 'S1', 'transaction_type' => 'final_settlement', 'transaction_date' => now()->toDateString(), 'status' => 'calculated', 'created_by' => $this->admin->id, 'gross_amount' => 100, 'total_deductions' => 0, 'net_amount' => 100]);
     }
 
     private function deletion(string $kind, int $id, array $overrides = [])

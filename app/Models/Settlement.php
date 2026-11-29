@@ -12,6 +12,7 @@ class Settlement extends Model
     use HasFactory;
 
     protected $fillable = [
+        'company_id',
         'employee_id',
         'contract_id',
         'termination_type_id',

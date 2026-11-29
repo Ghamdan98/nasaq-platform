@@ -8,6 +8,7 @@ use App\Models\Employee;
 use App\Models\EmployeeImport;
 use App\Services\Employees\EmployeeData;
 use App\Services\Employees\EmployeeSpreadsheet;
+use App\Support\CompanyScope;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -21,7 +22,8 @@ class EmployeeImportController extends Controller
     {
         abort_unless(EmployeeData::canManage($request->user()), 403);
         if ($import) {
-            abort_unless($request->user()->isAdmin() || $import->user_id === $request->user()->id, 403);
+            CompanyScope::assert($import, $request);
+            abort_unless($request->user()->companyMembership()?->role === 'owner' || $import->user_id === $request->user()->id, 403);
         }
     }
 
@@ -29,7 +31,11 @@ class EmployeeImportController extends Controller
     {
         $this->authorizeImport($request);
 
-        return EmployeeImport::with('user:id,name')->when(! $request->user()->isAdmin(), fn ($q) => $q->where('user_id', $request->user()->id))->latest()->paginate(app(\App\Services\SystemSettingsService::class)->pageSize());
+        return CompanyScope::query(EmployeeImport::query(), $request)
+            ->with('user:id,name')
+            ->when($request->user()->companyMembership()?->role !== 'owner', fn ($q) => $q->where('user_id', $request->user()->id))
+            ->latest()
+            ->paginate(app(\App\Services\SystemSettingsService::class)->pageSize());
     }
 
     public function template(Request $request)
@@ -44,7 +50,7 @@ class EmployeeImportController extends Controller
         $this->authorizeImport($request);
         $request->validate(['file' => ['required', 'file', 'mimes:xlsx', 'max:10240'], 'mode' => ['required', 'in:new_only,upsert,update_only']]);
         try {
-            $import = $this->sheets->preview($request->file('file'), $request->input('mode'), $request->user()->id);
+            $import = $this->sheets->preview($request->file('file'), $request->input('mode'), $request->user()->id, CompanyScope::id($request));
         } catch (\PhpOffice\PhpSpreadsheet\Exception|\PhpOffice\PhpSpreadsheet\Reader\Exception $exception) {
             throw ValidationException::withMessages(['file' => 'تعذر قراءة ملف Excel. أعد حفظه بصيغة XLSX سليمة واستخدم القالب المعتمد.']);
         }
@@ -71,7 +77,9 @@ class EmployeeImportController extends Controller
     {
         $this->authorizeImport($request, $employeeImport);
         DB::transaction(function () use ($employeeImport, $request) {
-            $import = EmployeeImport::lockForUpdate()->findOrFail($employeeImport->id);
+            $import = EmployeeImport::where('company_id', CompanyScope::id($request))
+                ->lockForUpdate()
+                ->findOrFail($employeeImport->id);
             abort_unless($import->status === 'preview' && ! $import->expires_at->isPast(), 409, 'انتهت المعاينة أو سبق تنفيذها أو تحتوي على أخطاء. أعد رفع الملف.');
             foreach (array_chunk($import->payload, 200) as $chunk) {
                 foreach ($chunk as $row) {
@@ -81,19 +89,22 @@ class EmployeeImportController extends Controller
                     if ($row['action'] === 'skip') {
                         continue;
                     }
-                    $employee = Employee::where('company', $row['data']['company'])->where('employee_number', $row['data']['employee_number'])->lockForUpdate()->first();
+                    $employee = Employee::where('company_id', $import->company_id)
+                        ->where('employee_number', $row['data']['employee_number'])
+                        ->lockForUpdate()
+                        ->first();
                     $fingerprint = $employee ? hash('sha256', json_encode($employee->getAttributes())) : null;
                     abort_unless($fingerprint === $row['fingerprint'], 409, 'تغيرت بيانات الموظفين بعد المعاينة. أعد رفع الملف.');
-                    $data = Validator::make($row['data'], EmployeeData::rules($row['data'], $employee))->validate();
+                    $data = Validator::make($row['data'], EmployeeData::rules($row['data'], $employee, false, $import->company_id))->validate();
                     if ($employee) {
                         $employee->update($data);
                     } else {
-                        Employee::create($data);
+                        Employee::create(array_merge($data, ['company_id' => $import->company_id]));
                     }
                 }
             }
             $import->update(['status' => 'completed', 'payload' => null]);
-            AuditLog::create(['user_id' => $request->user()->id, 'action' => 'employees_imported', 'entity_type' => EmployeeImport::class, 'entity_id' => $import->id, 'ip_address' => $request->ip()]);
+            AuditLog::create(['company_id' => $import->company_id, 'user_id' => $request->user()->id, 'action' => 'employees_imported', 'entity_type' => EmployeeImport::class, 'entity_id' => $import->id, 'ip_address' => $request->ip()]);
         });
 
         return response()->json($employeeImport->fresh());

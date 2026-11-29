@@ -12,9 +12,11 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
+use Tests\Support\UsesCompanyContext;
 
 class AdvanceFinanceTest extends TestCase
 {
+    use UsesCompanyContext;
     use RefreshDatabase;
 
     private User $admin;
@@ -26,7 +28,7 @@ class AdvanceFinanceTest extends TestCase
         parent::setUp();
         $this->admin = User::factory()->create(['role' => 'admin']);
         $this->actingAs($this->admin, 'sanctum');
-        $this->employee = Employee::create(['employee_number' => 'FIN001', 'full_name' => 'موظف اختبار مالي', 'company' => 'شركة الاختبار', 'hire_date' => '2020-01-01', 'basic_salary' => 6000, 'status' => 'active']);
+        $this->employee = Employee::create(['company_id' => $this->testCompany()->id, 'employee_number' => 'FIN001', 'full_name' => 'موظف اختبار مالي', 'company' => 'شركة الاختبار', 'hire_date' => '2020-01-01', 'basic_salary' => 6000, 'status' => 'active']);
     }
 
     private function advance(string $amount = '5000', bool $disburse = true): int
@@ -127,7 +129,7 @@ class AdvanceFinanceTest extends TestCase
         $none = $this->settlement(['choice' => 'none', 'reason' => 'استكمال الحقوق دون خصم', 'remaining_debt_reason' => 'تحصيل مستقل لاحق']);
         $this->approve($none);
         $this->postJson('/api/hr-transactions/'.$none.'/post', ['idempotency_key' => 'POST-NONE'])->assertOk();
-        $this->assertSame('2300', app(AdvanceLedger::class)->summary($this->employee->id)['total_balance']);
+        $this->assertSame('2300', app(AdvanceLedger::class)->summary($this->employee->id, $this->employee->company_id)['total_balance']);
     }
 
     public function test_explicit_decision_required_and_excess_debt_is_not_forgiven_or_negative(): void

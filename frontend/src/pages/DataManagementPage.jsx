@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { managedRecords, inspectManagedRecord, deleteManagedRecord, editManagedAdvance, archiveManagedRecord, settlementFinanceAction, advanceAction } from '../services/api'
+import { hasUserPermission } from '../utils/permissions'
 
 const input = 'rounded-xl border border-slate-300 bg-white p-3'
 const button = 'rounded-xl border border-slate-300 px-4 py-2 disabled:opacity-40'
 
 export default function DataManagementPage({ user, onOpenTransaction, onOpenAdvances }) {
+  const canManageData = hasUserPermission(user, 'manage_data')
   const [kind, setKind] = useState('advances')
   const [search, setSearch] = useState('')
   const [archived, setArchived] = useState('all')
@@ -22,13 +24,13 @@ export default function DataManagementPage({ user, onOpenTransaction, onOpenAdva
   const [revision, setRevision] = useState(0)
 
   useEffect(() => {
-    if (user.role !== 'admin') return
+    if (!canManageData) return
     let active = true
     managedRecords({ kind, search, page, archived }).then(data => { if (active) { setRows(data); setError('') } }).catch(e => { if (active) setError(e.message) })
     return () => { active = false }
-  }, [kind, search, page, archived, revision, user.role])
+  }, [kind, search, page, archived, revision, canManageData])
 
-  if (user.role !== 'admin') return <p>هذه الشاشة متاحة للمدير فقط.</p>
+  if (!canManageData) return <p>هذه الشاشة متاحة لمالك المنشأة المخول.</p>
 
   async function inspect(id) {
     setBusy(true); setError(''); setMessage('')

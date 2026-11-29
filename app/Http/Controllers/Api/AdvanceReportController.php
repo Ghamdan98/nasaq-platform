@@ -9,7 +9,9 @@ use App\Models\HrTransaction;
 use App\Services\Advances\AdvanceLedger;
 use App\Services\Employees\EmployeeSpreadsheet;
 use App\Services\Settlement\SettlementMath;
+use App\Support\CompanyScope;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Mpdf\Mpdf;
 use Mpdf\Output\Destination;
 
@@ -20,12 +22,16 @@ class AdvanceReportController extends Controller
     public function index(Request $request)
     {
         abort_unless($request->user()->hasPermission('view_advances'), 403);
+        $companyId = CompanyScope::id($request);
         $request->validate(['kind' => 'required|in:outstanding,settled,terminated_debt,settlement_deductions,no_deduction,pending,statement',
-            'employee_id' => 'nullable|required_if:kind,statement|integer|exists:employees,id', 'company' => 'nullable|string|max:255', 'format' => 'nullable|in:xlsx,pdf', 'page' => 'nullable|integer|min:1']);
+            'employee_id' => ['nullable', 'required_if:kind,statement', 'integer', Rule::exists('employees', 'id')->where('company_id', $companyId)], 'company' => 'nullable|string|max:255', 'format' => 'nullable|in:xlsx,pdf', 'page' => 'nullable|integer|min:1']);
         $kind = $request->input('kind');
         $rows = [];
         if (in_array($kind, ['settlement_deductions', 'no_deduction', 'pending'])) {
-            $query = HrTransaction::with('employee:id,employee_number,full_name,company')->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->input('employee_id')))->when($request->filled('company'), fn ($q) => $q->whereHas('employee', fn ($e) => $e->where('company', $request->input('company'))));
+            $query = CompanyScope::query(HrTransaction::query(), $request)
+                ->with('employee:id,employee_number,full_name,company')
+                ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->input('employee_id')))
+                ->when($request->filled('company'), fn ($q) => $q->whereHas('employee', fn ($e) => $e->where('company', $request->input('company'))));
             if ($request->user()->isHr()) {
                 $query->where('created_by', $request->user()->id);
             }
@@ -47,14 +53,21 @@ class AdvanceReportController extends Controller
             }
             $headers = ['المخالصة', 'كود الموظف', 'الاسم', 'الشركة', 'المرحلة المالية', 'المخصوم من السلف فعليًا', 'سبب القرار'];
         } else {
-            $query = EmployeeAdvance::with('employee:id,employee_number,full_name,company,status')->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->input('employee_id')))->when($request->filled('company'), fn ($q) => $q->where('company', $request->input('company')));
+            $query = CompanyScope::query(EmployeeAdvance::query(), $request)
+                ->with('employee:id,employee_number,full_name,company,status')
+                ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->input('employee_id')))
+                ->when($request->filled('company'), fn ($q) => $q->where('company', $request->input('company')));
             if ($kind === 'terminated_debt') {
                 $query->whereHas('employee', fn ($q) => $q->where('status', 'terminated')->orWhereHas('settlements')->orWhereHas('hrTransactions', fn ($t) => $t->where('transaction_type', 'final_settlement')->whereIn('financial_stage', ['posted', 'paid'])));
             }
             abort_if($query->count() > 10000, 422, 'ضيّق نطاق التقرير إلى 10000 سجل أو أقل.');
             if ($kind === 'statement') {
                 $balance = '0';
-                $entries = AdvanceTransaction::whereIn('advance_id', $query->pluck('id'))->orderBy('transaction_date')->orderBy('id')->get();
+                $entries = AdvanceTransaction::where('company_id', $companyId)
+                    ->whereIn('advance_id', $query->pluck('id'))
+                    ->orderBy('transaction_date')
+                    ->orderBy('id')
+                    ->get();
                 abort_if($entries->count() > 10000, 422, 'كشف الحساب يتجاوز 10000 حركة.');
                 foreach ($entries as $entry) {
                     $balance = SettlementMath::add($balance, SettlementMath::multiply($entry->amount, (string) $entry->direction));
@@ -84,7 +97,7 @@ class AdvanceReportController extends Controller
             $size=app(\App\Services\SystemSettingsService::class)->pageSize();
             return response()->json(['headers' => $headers, 'rows' => array_slice($rows, ($request->integer('page', 1) - 1) * $size, $size), 'total' => count($rows), 'page' => $request->integer('page', 1), 'last_page' => max(1, (int) ceil(count($rows) / $size))])->header('Cache-Control', 'no-store');
         }
-        $this->ledger->audit($request->user(), 'advance_report_exported', EmployeeAdvance::class, 0, ['kind' => $kind, 'format' => $request->input('format')]);
+        $this->ledger->audit($request->user(), 'advance_report_exported', EmployeeAdvance::class, 0, ['kind' => $kind, 'format' => $request->input('format')], $companyId);
 
         return response($contents, 200, ['Content-Type' => $request->input('format') === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition' => 'attachment; filename="advances-'.$kind.'.'.$request->input('format').'"', 'Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff']);
     }

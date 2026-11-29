@@ -9,7 +9,7 @@ use InvalidArgumentException;
 
 class HRTransactionEngine
 {
-    public static function calculate(array $data): array
+    public static function calculate(array $data, ?string $companyId = null): array
     {
         $transactionType = $data['transaction_type'] ?? HRTransactionType::FINAL_SETTLEMENT->value;
 
@@ -18,6 +18,6 @@ class HRTransactionEngine
             HRTransactionType::LEAVE_SETTLEMENT->value => LeaveSettlementEngine::calculate($data),
             default => throw new InvalidArgumentException('Unsupported HR transaction type: '.$transactionType),
         };
-        return app(\App\Services\Advances\AdvanceSettlementService::class)->preview($data, $result);
+        return app(\App\Services\Advances\AdvanceSettlementService::class)->preview($data, $result, $companyId);
     }
 }

@@ -6,9 +6,11 @@ use App\Models\Employee;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\UsesCompanyContext;
 
 class LeaveSalaryDueTest extends TestCase
 {
+    use UsesCompanyContext;
     use RefreshDatabase;
 
     private function payload(array $overrides = []): array
@@ -64,7 +66,7 @@ class LeaveSalaryDueTest extends TestCase
     public function test_saved_salary_item_reopens_with_quantity_wage_and_original_amount(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'hr']), 'sanctum');
-        $employee = Employee::create(['employee_number' => 'SALARY-LEAVE', 'full_name' => 'Salary Test', 'hire_date' => '2024-03-01', 'status' => 'active']);
+        $employee = Employee::create(['company_id' => $this->testCompany()->id, 'employee_number' => 'SALARY-LEAVE', 'full_name' => 'Salary Test', 'hire_date' => '2024-03-01', 'status' => 'active']);
         $id = $this->postJson('/api/hr-transactions', $this->payload(['employee_id' => $employee->id,
             'unpaid_days' => 15, 'net_amount' => 1]))->assertCreated()->assertJsonPath('net_amount', '8194.86')->json('id');
         $details = $this->getJson('/api/hr-transactions/'.$id)->assertOk()

@@ -15,9 +15,11 @@ use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\Mime\Email;
 use Tests\TestCase;
+use Tests\Support\UsesCompanyContext;
 
 class SystemSettingsTest extends TestCase
 {
+    use UsesCompanyContext;
     use RefreshDatabase;
 
     private User $developer;
@@ -125,7 +127,7 @@ class SystemSettingsTest extends TestCase
         $this->change(['branding.name_ar' => 'هوية التقارير', 'reports.organization' => 'جهة الاختبار', 'appearance.primary' => '#123456', 'documents.settlement_prefix' => 'TEST'])->assertOk();
         $admin = User::factory()->create(['role' => 'admin']);
         $this->actingAs($admin, 'sanctum');
-        $employee = Employee::create(['employee_number' => 'SETTING1', 'full_name' => 'موظف اختبار', 'hire_date' => '2020-01-01', 'basic_salary' => 6000, 'status' => 'active']);
+        $employee = Employee::create(['company_id' => $this->testCompany()->id, 'employee_number' => 'SETTING1', 'full_name' => 'موظف اختبار', 'hire_date' => '2020-01-01', 'basic_salary' => 6000, 'status' => 'active']);
         $payload = ['employee_id' => $employee->id, 'transaction_type' => 'final_settlement', 'transaction_date' => '2026-01-01', 'last_working_date' => '2026-01-01', 'termination_type' => 'termination', 'actual_notice_days' => 60, 'remaining_leave_days' => 0, 'unpaid_days' => 0];
         $saved = $this->postJson('/api/hr-transactions', $payload)->assertCreated();
         $this->assertStringStartsWith('TEST-', $saved->json('reference_number'));
@@ -149,7 +151,7 @@ class SystemSettingsTest extends TestCase
         $this->assertSame('هوية البريد', $message->getFrom()[0]->getName());
         $this->actingAs(User::factory()->create(['role' => 'admin']), 'sanctum');
         $this->getJson('/api/employees')->assertOk()->assertJsonPath('per_page', 7);
-        $employee = Employee::create(['employee_number' => 'AUTO-LOAN', 'full_name' => 'اختبار الترقيم', 'hire_date' => '2020-01-01', 'status' => 'active']);
+        $employee = Employee::create(['company_id' => $this->testCompany()->id, 'employee_number' => 'AUTO-LOAN', 'full_name' => 'اختبار الترقيم', 'hire_date' => '2020-01-01', 'status' => 'active']);
         $response = $this->postJson('/api/advances', ['employee_id' => $employee->id, 'original_amount' => 120])->assertCreated();
         $this->assertStringStartsWith('LOAN-', $response->json('reference_number'));
         $this->assertSame('120.00', $response->json('original_amount'));

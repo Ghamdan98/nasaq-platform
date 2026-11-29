@@ -18,6 +18,7 @@ class HrTransaction extends Model
     protected $table = 'hr_transactions';
 
     protected $fillable = [
+        'company_id',
         'financial_stage', 'advance_decision_json', 'financial_review_json', 'advance_legal_review_json',
         'financial_reviewed_by', 'financial_reviewed_at', 'posting_key', 'posted_by', 'posted_at', 'paid_at',
         'employee_id',

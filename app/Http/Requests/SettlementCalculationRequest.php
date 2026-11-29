@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Models\Contract;
 use App\Models\TerminationType;
+use App\Support\CompanyScope;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -20,8 +21,8 @@ class SettlementCalculationRequest extends FormRequest
         return [
             ...LeaveAccrualInput::rules(),
             ...AdditionalFinancialInput::rules(),
-            'employee_id' => ['nullable', 'required_if:calculation_mode,employee', 'prohibited_if:calculation_mode,estimate', 'exists:employees,id'],
-            'contract_id' => ['nullable', 'prohibited_if:calculation_mode,estimate', 'exists:contracts,id'],
+            'employee_id' => ['nullable', 'required_if:calculation_mode,employee', 'prohibited_if:calculation_mode,estimate', Rule::exists('employees', 'id')->where('company_id', CompanyScope::id($this))],
+            'contract_id' => ['nullable', 'prohibited_if:calculation_mode,estimate', Rule::exists('contracts', 'id')->where('company_id', CompanyScope::id($this))],
             'termination_type' => ['nullable', Rule::in(['resignation', 'termination', 'article_80', 'article_81', 'retirement'])],
             'hire_date' => ['required_without_all:employee_id,contract_id', 'required_with:last_return_from_leave_date,last_settlement_date', 'required_if:leave_balance_method,date_accrual', 'nullable', 'date'],
             'last_working_date' => ['required', 'date', Rule::when($this->filled('last_return_from_leave_date'), 'after_or_equal:last_return_from_leave_date'), Rule::when($this->filled('last_settlement_date'), 'after:last_settlement_date')],
@@ -99,7 +100,7 @@ class SettlementCalculationRequest extends FormRequest
             }
 
             if ($this->input('employee_id') && $this->input('contract_id')) {
-                $contract = Contract::find($this->input('contract_id'));
+                $contract = CompanyScope::query(Contract::query(), $this)->find($this->input('contract_id'));
 
                 if ($contract && (int) $contract->employee_id !== (int) $this->input('employee_id')) {
                     $validator->errors()->add('contract_id', 'العقد لا ينتمي إلى الموظف المحدد.');

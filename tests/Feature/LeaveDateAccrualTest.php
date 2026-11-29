@@ -7,9 +7,11 @@ use App\Models\User;
 use App\Services\Settlement\LeaveAccrualCalculator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\UsesCompanyContext;
 
 class LeaveDateAccrualTest extends TestCase
 {
+    use UsesCompanyContext;
     use RefreshDatabase;
 
     private function payload(array $overrides = []): array
@@ -236,7 +238,7 @@ class LeaveDateAccrualTest extends TestCase
     public function test_save_recalculates_and_preserves_dates_days_and_money(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'hr']), 'sanctum');
-        $employee = Employee::create(['employee_number' => 'LEAVE-DATES', 'full_name' => 'Leave Test', 'hire_date' => '2022-01-01', 'status' => 'active']);
+        $employee = Employee::create(['company_id' => $this->testCompany()->id, 'employee_number' => 'LEAVE-DATES', 'full_name' => 'Leave Test', 'hire_date' => '2022-01-01', 'status' => 'active']);
         $payload = $this->payload(['employee_id' => $employee->id, 'net_amount' => 1]);
         $this->postJson('/api/hr-transactions/calculate', $payload)->assertOk();
         $this->assertDatabaseCount('hr_transactions', 0);
@@ -251,7 +253,7 @@ class LeaveDateAccrualTest extends TestCase
     public function test_263_day_calculation_keeps_precision_and_saved_amount_on_reopen(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'hr']), 'sanctum');
-        $employee = Employee::create(['employee_number' => 'LEAVE-360', 'full_name' => 'Leave 360 Test', 'hire_date' => '2022-01-01', 'status' => 'active']);
+        $employee = Employee::create(['company_id' => $this->testCompany()->id, 'employee_number' => 'LEAVE-360', 'full_name' => 'Leave 360 Test', 'hire_date' => '2022-01-01', 'status' => 'active']);
         $payload = $this->payload([
             'employee_id' => $employee->id, 'hire_date' => '2022-01-01',
             'last_return_from_leave_date' => '2026-01-22', 'last_working_date' => '2026-10-15',

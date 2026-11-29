@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Employee;
 use App\Services\Employees\EmployeeData;
+use App\Support\CompanyScope;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 
@@ -15,7 +16,7 @@ class EmployeeController extends Controller
     {
         abort_unless($request->user()->hasPermission('view_transactions') || EmployeeData::canManage($request->user()), 403);
         $request->validate(['search' => 'nullable|string|max:255', 'company' => 'nullable|string|max:150', 'status' => 'nullable|in:active,inactive,terminated', 'per_page' => 'nullable|integer|min:1|max:100']);
-        $query = Employee::query();
+        $query = CompanyScope::query(Employee::query(), $request);
         if ($request->filled('search')) {
             $term = '%'.$request->input('search').'%';
             $query->where(function ($q) use ($term, $request) {
@@ -44,7 +45,11 @@ class EmployeeController extends Controller
         abort_unless(EmployeeData::canManage($request->user()), 403);
         $data = EmployeeData::normalize($request->all());
         $data['company'] ??= 'الشركة الرئيسية';
-        $employee = Employee::create(Validator::make($data, EmployeeData::rules($data))->validate());
+        $companyId = CompanyScope::id($request);
+        $employee = Employee::create(array_merge(
+            Validator::make($data, EmployeeData::rules($data, null, false, $companyId))->validate(),
+            ['company_id' => $companyId],
+        ));
         $this->audit($request, $employee, 'employee_created');
 
         return response()->json(EmployeeData::serialize($employee->fresh(), $request->user()), 201);
@@ -52,6 +57,7 @@ class EmployeeController extends Controller
 
     public function show(Request $request, Employee $employee)
     {
+        CompanyScope::assert($employee, $request);
         abort_unless($request->user()->hasPermission('view_transactions') || EmployeeData::canManage($request->user()), 403);
         if (EmployeeData::canReadSensitive($request->user())) {
             $employee->load('contracts');
@@ -62,19 +68,21 @@ class EmployeeController extends Controller
 
     public function update(Request $request, Employee $employee)
     {
+        CompanyScope::assert($employee, $request);
         abort_unless(EmployeeData::canManage($request->user()), 403);
         $data = EmployeeData::normalize($request->all());
         $data['company'] ??= $employee->company;
         $data['employee_number'] ??= $employee->employee_number;
-        $employee->update(Validator::make($data, EmployeeData::rules($data, $employee, true))->validate());
+        $employee->update(Validator::make($data, EmployeeData::rules($data, $employee, true, CompanyScope::id($request)))->validate());
         $this->audit($request, $employee, 'employee_updated');
 
         return response()->json(EmployeeData::serialize($employee->fresh(), $request->user()));
     }
 
-    public function destroy(Employee $employee)
+    public function destroy(Request $request, Employee $employee)
     {
-        abort_unless(request()->user()->isAdmin(), 403);
+        CompanyScope::assert($employee, $request);
+        abort_unless(EmployeeData::canManage($request->user()), 403);
         $employee->update(['status' => 'inactive']);
 
         return response()->json(['message' => 'تم تعطيل الموظف مع الاحتفاظ بسجلاته.']);
@@ -84,11 +92,11 @@ class EmployeeController extends Controller
     {
         abort_unless($request->user()->hasPermission('view_transactions') || EmployeeData::canManage($request->user()), 403);
 
-        return response()->json(Employee::distinct()->orderBy('company')->pluck('company'));
+        return response()->json(CompanyScope::query(Employee::query(), $request)->distinct()->orderBy('company')->pluck('company'));
     }
 
     private function audit(Request $request, Employee $employee, string $action): void
     {
-        AuditLog::create(['user_id' => $request->user()->id, 'action' => $action, 'entity_type' => Employee::class, 'entity_id' => $employee->id, 'ip_address' => $request->ip()]);
+        AuditLog::create(['company_id' => CompanyScope::id($request), 'user_id' => $request->user()->id, 'action' => $action, 'entity_type' => Employee::class, 'entity_id' => $employee->id, 'ip_address' => $request->ip()]);
     }
 }

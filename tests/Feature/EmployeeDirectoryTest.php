@@ -13,9 +13,11 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\Shared\Date;
 use Tests\TestCase;
+use Tests\Support\UsesCompanyContext;
 
 class EmployeeDirectoryTest extends TestCase
 {
+    use UsesCompanyContext;
     use RefreshDatabase;
 
     private function hr(): User
@@ -32,6 +34,11 @@ class EmployeeDirectoryTest extends TestCase
             'hire_date' => '2020-08-26', 'status' => 'active', 'national_id_or_iqama' => '0012345678',
             'basic_salary' => '3000.00', 'housing_allowance' => '1000.00', 'work_nature_allowance' => '1300.00',
             'transportation_allowance' => '500.00', 'subsistence_allowance' => '400.00'], $overrides);
+    }
+
+    private function createEmployee(array $overrides = []): Employee
+    {
+        return Employee::create(array_merge($this->data(), ['company_id' => $this->testCompany()->id], $overrides));
     }
 
     private function upload(array $rows, string $mode = 'upsert')
@@ -51,16 +58,17 @@ class EmployeeDirectoryTest extends TestCase
         $id = $response->json('id');
         $this->putJson('/api/employees/'.$id, ['basic_salary' => '3500.25'])->assertOk()->assertJsonPath('total_salary', '6700.25');
         $this->postJson('/api/employees', $this->data())->assertUnprocessable()->assertJsonValidationErrors('employee_number');
-        $this->postJson('/api/employees', $this->data(['company' => 'الشركة ب']))->assertCreated();
-        $this->putJson('/api/employees/'.$id, ['company' => 'الشركة ب'])->assertUnprocessable();
+        $this->postJson('/api/employees', $this->data(['company' => 'الشركة ب']))->assertUnprocessable()->assertJsonValidationErrors('employee_number');
+        $this->postJson('/api/employees', $this->data(['employee_number' => '000124', 'company' => 'الشركة ب']))->assertCreated();
+        $this->putJson('/api/employees/'.$id, ['company' => 'الشركة ب'])->assertOk();
         $this->postJson('/api/employees', $this->data(['employee_number' => 'new', 'basic_salary' => '-1']))->assertUnprocessable();
     }
 
     public function test_search_by_partial_name_code_identity_and_company_status_filters(): void
     {
         $this->hr();
-        $employee = Employee::create($this->data());
-        Employee::create($this->data(['employee_number' => 'other', 'national_id_or_iqama' => '9876543210', 'full_name' => 'سالم', 'company' => 'شركة أخرى', 'status' => 'inactive']));
+        $employee = $this->createEmployee();
+        $this->createEmployee(['employee_number' => 'other', 'national_id_or_iqama' => '9876543210', 'full_name' => 'سالم', 'company' => 'شركة أخرى', 'status' => 'inactive']);
         foreach (['أحم', '000123', '0012345678'] as $search) {
             $this->getJson('/api/employees?'.http_build_query(['search' => $search]))->assertOk()->assertJsonPath('total', 1)->assertJsonPath('data.0.id', $employee->id);
         }
@@ -117,8 +125,8 @@ class EmployeeDirectoryTest extends TestCase
     public function test_import_modes_preserve_blanks_unlisted_employees_and_inclusion_rules(): void
     {
         $this->hr();
-        $employee = Employee::create($this->data(['salary_inclusion' => ['housing_allowance' => ['eos' => true]]]));
-        Employee::create($this->data(['employee_number' => 'unlisted']));
+        $employee = $this->createEmployee(['salary_inclusion' => ['housing_allowance' => ['eos' => true]]]);
+        $this->createEmployee(['employee_number' => 'unlisted']);
         $response = $this->upload([$this->data(['basic_salary' => '3500', 'housing_allowance' => ''])], 'new_only')->assertCreated()->assertJsonPath('skipped_count', 1);
         $this->postJson('/api/employee-imports/'.$response->json('id').'/commit')->assertOk();
         $this->assertSame('3000.00', $employee->fresh()->basic_salary);
@@ -143,7 +151,7 @@ class EmployeeDirectoryTest extends TestCase
     public function test_import_conflicts_rollback_all_rows_and_preview_is_owner_scoped(): void
     {
         $user = $this->hr();
-        $employee = Employee::create($this->data());
+        $employee = $this->createEmployee();
         $response = $this->upload([$this->data(['employee_number' => 'new']), $this->data(['basic_salary' => '5000'])])->assertCreated();
         $id = $response->json('id');
         $employee->update(['basic_salary' => '4500']);
@@ -158,7 +166,7 @@ class EmployeeDirectoryTest extends TestCase
 
     public function test_sensitive_salary_and_identity_require_permission(): void
     {
-        $employee = Employee::create($this->data());
+        $employee = $this->createEmployee();
         $this->actingAs(User::factory()->create(['role' => 'reviewer']), 'sanctum');
         $this->getJson('/api/employees/'.$employee->id)->assertOk()->assertJsonMissingPath('basic_salary')->assertJsonMissingPath('identity_number')->assertJsonMissingPath('national_id_or_iqama')->assertJsonMissingPath('settlement_input');
         $this->getJson('/api/employees')->assertOk()->assertJsonMissingPath('data.0.basic_salary')->assertJsonMissingPath('data.0.contracts');
@@ -173,7 +181,7 @@ class EmployeeDirectoryTest extends TestCase
     public function test_selected_employee_salary_is_authoritative_and_saved_history_is_immutable(): void
     {
         $this->hr();
-        $employee = Employee::create($this->data(['last_leave_settlement_date' => '2025-01-01']));
+        $employee = $this->createEmployee(['last_leave_settlement_date' => '2025-01-01']);
         $this->getJson('/api/employees/'.$employee->id)->assertOk()->assertJsonPath('settlement_input.hire_date', '2020-08-26')->assertJsonPath('settlement_input.last_settlement_date', '2025-01-01');
         $payload = ['employee_id' => $employee->id, 'transaction_type' => 'final_settlement', 'transaction_date' => '2026-10-06',
             'last_working_date' => '2026-10-06', 'hire_date' => '2026-01-01', 'termination_type' => 'termination', 'actual_notice_days' => 60, 'unpaid_days' => 6, 'basic_salary' => 999999,
@@ -193,7 +201,7 @@ class EmployeeDirectoryTest extends TestCase
     public function test_salary_changes_since_selection_require_reselection_and_leave_uses_inclusion(): void
     {
         $this->hr();
-        $employee = Employee::create($this->data(['salary_inclusion' => ['housing_allowance' => ['leave' => false]]]));
+        $employee = $this->createEmployee(['salary_inclusion' => ['housing_allowance' => ['leave' => false]]]);
         $version = $this->getJson('/api/employees/'.$employee->id)->json('employee_profile_version');
         $payload = ['employee_id' => $employee->id, 'transaction_type' => 'leave_settlement', 'transaction_date' => '2026-10-06', 'last_working_date' => '2026-10-06',
             'leave_transaction_type' => 'annual_leave_pay', 'opening_balance' => 20, 'requested_leave_days' => 10, 'monthly_wage' => 99999];
@@ -213,7 +221,7 @@ class EmployeeDirectoryTest extends TestCase
 
     public function test_bulk_gross_salary_enables_all_components_for_existing_employees(): void
     {
-        $employee = Employee::create($this->data(['salary_inclusion' => ['housing_allowance' => ['eos' => false, 'leave' => false, 'notice' => false]]]));
+        $employee = $this->createEmployee(['salary_inclusion' => ['housing_allowance' => ['eos' => false, 'leave' => false, 'notice' => false]]]);
         $this->artisan('employees:use-gross-salary')->assertSuccessful();
         $profile = EmployeeData::settlementInput($employee->fresh());
         foreach ($profile['salary_components'] as $component) {

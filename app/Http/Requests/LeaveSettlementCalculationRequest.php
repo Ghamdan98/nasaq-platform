@@ -2,7 +2,10 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Contract;
+use App\Support\CompanyScope;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class LeaveSettlementCalculationRequest extends FormRequest
 {
@@ -32,8 +35,8 @@ class LeaveSettlementCalculationRequest extends FormRequest
             ...AdditionalFinancialInput::rules(),
             'hire_date' => ['nullable', 'required_with:last_return_from_leave_date,last_settlement_date', 'required_if:leave_balance_method,date_accrual', 'date'],
             'last_working_date' => ['nullable', 'required_with:last_return_from_leave_date,last_settlement_date', 'required_if:leave_balance_method,date_accrual', 'required_if:salary_days_source,last_working_date', 'date', \Illuminate\Validation\Rule::when($this->filled('last_return_from_leave_date'), 'after_or_equal:last_return_from_leave_date'), \Illuminate\Validation\Rule::when($this->filled('last_settlement_date'), 'after:last_settlement_date')],
-            'employee_id' => ['nullable', 'required_if:calculation_mode,employee', 'prohibited_if:calculation_mode,estimate', 'integer', 'exists:employees,id'],
-            'contract_id' => ['nullable', 'prohibited_if:calculation_mode,estimate', 'integer', 'exists:contracts,id'],
+            'employee_id' => ['nullable', 'required_if:calculation_mode,employee', 'prohibited_if:calculation_mode,estimate', 'integer', Rule::exists('employees', 'id')->where('company_id', CompanyScope::id($this))],
+            'contract_id' => ['nullable', 'prohibited_if:calculation_mode,estimate', 'integer', Rule::exists('contracts', 'id')->where('company_id', CompanyScope::id($this))],
             'transaction_date' => ['required', 'date'],
             'leave_transaction_type' => ['required', 'in:annual_leave_pay,termination_leave_compensation,active_service_cash_encashment'],
             'leave_period_from' => ['nullable', 'date'],
@@ -92,6 +95,13 @@ class LeaveSettlementCalculationRequest extends FormRequest
 
             if ($compensated > $availableDays && $availableDays !== 0.0) {
                 $validator->errors()->add('days_to_compensate', 'Compensated days cannot exceed available balance.');
+            }
+
+            if ($this->input('employee_id') && $this->input('contract_id')) {
+                $contract = CompanyScope::query(Contract::query(), $this)->find($this->input('contract_id'));
+                if ($contract && (int) $contract->employee_id !== (int) $this->input('employee_id')) {
+                    $validator->errors()->add('contract_id', 'العقد لا ينتمي إلى الموظف المحدد.');
+                }
             }
 
             $negativeFields = ['opening_balance', 'accrued_days', 'used_days', 'adjustment_days', 'available_days', 'requested_leave_days', 'days_to_compensate'];

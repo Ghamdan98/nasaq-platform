@@ -7,9 +7,11 @@ use App\Enums\UserRole;
 use App\Support\UserPermissions;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class User extends Authenticatable
 {
@@ -53,6 +55,11 @@ class User extends Authenticatable
         return $this->role === $expectedRole;
     }
 
+    public function companyMemberships(): HasMany
+    {
+        return $this->hasMany(CompanyMembership::class);
+    }
+
     public function isAdmin(): bool
     {
         return $this->hasRole(UserRole::ADMIN);
@@ -60,23 +67,47 @@ class User extends Authenticatable
 
     public function isHr(): bool
     {
-        return $this->hasRole(UserRole::HR);
+        $membership = $this->companyMembership();
+
+        return $membership ? $membership->role === 'hr' : $this->hasRole(UserRole::HR);
     }
 
     public function isReviewer(): bool
     {
-        return $this->hasRole(UserRole::REVIEWER);
+        $membership = $this->companyMembership();
+
+        return $membership ? $membership->role === 'reviewer' : $this->hasRole(UserRole::REVIEWER);
+    }
+
+    public function companyMembership(): ?CompanyMembership
+    {
+        $membership = request()->attributes->get('company_membership');
+
+        return $membership instanceof CompanyMembership
+            && (int) $membership->user_id === (int) $this->getKey()
+            ? $membership
+            : null;
     }
 
     public function canAdjustTransactionValues(): bool
     {
-        return $this->role !== UserRole::REVIEWER->value
+        $membership = $this->companyMembership();
+
+        return ($membership instanceof CompanyMembership
+                ? $membership->role !== 'reviewer'
+                : $this->role !== UserRole::REVIEWER->value)
             && $this->hasPermission('adjust_transaction_values');
     }
 
     public function hasPermission(string $permission): bool
     {
         if ($permission === 'manage-system-settings') return $this->status === 'active' && $this->role === 'developer' && $this->hasExplicitPermission($permission);
+
+        $membership = $this->companyMembership();
+        if ($membership instanceof CompanyMembership) {
+            return $membership->hasPermission($permission);
+        }
+
         if ($this->role === 'developer') return false;
         if ($this->role === UserRole::ADMIN->value) {
             return true;
@@ -99,6 +130,19 @@ class User extends Authenticatable
 
     public function effectivePermissions(): array
     {
+        $token = $this->currentAccessToken();
+        if ($token instanceof PersonalAccessToken) {
+            if (! $token->company_id) {
+                return [];
+            }
+
+            return $this->companyMemberships()
+                ->where('company_id', $token->company_id)
+                ->where('status', 'active')
+                ->first()
+                ?->effectivePermissions() ?? [];
+        }
+
         if ($this->role === 'developer') return $this->hasPermission('manage-system-settings') ? ['manage-system-settings'] : [];
         return array_values(array_filter(UserPermissions::names(), fn ($permission) => $this->hasPermission($permission) && ($permission !== 'adjust_transaction_values' || ! $this->isReviewer())));
     }

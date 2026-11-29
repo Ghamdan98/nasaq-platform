@@ -9,9 +9,11 @@ use App\Models\User;
 use App\Services\Settlement\SettlementEngine;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\UsesCompanyContext;
 
 class SettlementCalculationApiTest extends TestCase
 {
+    use UsesCompanyContext;
     use RefreshDatabase;
 
     public function test_end_of_service_uses_360_day_year_for_partial_service(): void
@@ -151,6 +153,7 @@ class SettlementCalculationApiTest extends TestCase
     {
         $user = User::factory()->create();
         $employee = Employee::create([
+            'company_id' => $this->testCompany()->id,
             'employee_number' => 'E-1001',
             'full_name' => 'Test Employee',
             'hire_date' => '2020-01-01',
@@ -158,6 +161,7 @@ class SettlementCalculationApiTest extends TestCase
         ]);
 
         $contract = Contract::create([
+            'company_id' => $employee->company_id,
             'employee_id' => $employee->id,
             'contract_type' => 'indefinite',
             'start_date' => '2020-01-01',
@@ -181,6 +185,7 @@ class SettlementCalculationApiTest extends TestCase
     {
         $user = User::factory()->create();
         $employee = Employee::create([
+            'company_id' => $this->testCompany()->id,
             'employee_number' => 'E-1002',
             'full_name' => 'Test Employee 2',
             'hire_date' => '2020-01-01',
@@ -188,6 +193,7 @@ class SettlementCalculationApiTest extends TestCase
         ]);
 
         $contract = Contract::create([
+            'company_id' => $employee->company_id,
             'employee_id' => $employee->id,
             'contract_type' => 'indefinite',
             'start_date' => '2020-01-01',

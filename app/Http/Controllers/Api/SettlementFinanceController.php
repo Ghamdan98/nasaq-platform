@@ -7,6 +7,7 @@ use App\Http\Requests\LeaveAccrualInput;
 use App\Models\HrTransaction;
 use App\Services\Advances\AdvanceLedger;
 use App\Services\Advances\AdvanceSettlementService;
+use App\Support\CompanyScope;
 use Illuminate\Http\Request;
 
 class SettlementFinanceController extends Controller
@@ -15,6 +16,7 @@ class SettlementFinanceController extends Controller
 
     private function access(Request $request, HrTransaction $settlement): void
     {
+        CompanyScope::assert($settlement, $request);
         abort_unless($request->user()->hasPermission('view_transactions'), 403);
         abort_if($request->user()->isHr() && $settlement->created_by !== $request->user()->id, 403);
     }
@@ -25,14 +27,20 @@ class SettlementFinanceController extends Controller
         abort_unless($user->hasPermission('view_transactions') && collect(['review_financial_settlements', 'review_advance_legal', 'post_settlements', 'pay_settlements', 'reverse_settlements'])->contains(fn ($permission) => $user->hasPermission($permission)), 403);
         $request->validate(['stage' => 'nullable|in:draft,pending_financial_review,pending_legal_review,pending_approval,approved,posted,paid,cancelled']);
 
-        return HrTransaction::with('employee:id,full_name,employee_number,company')->whereNull('archived_at')->when($user->isHr(), fn ($q) => $q->where('created_by', $user->id))->when($request->filled('stage'), fn ($q) => $q->where('financial_stage', $request->input('stage')))->latest()->paginate(app(\App\Services\SystemSettingsService::class)->pageSize());
+        return CompanyScope::query(HrTransaction::query(), $request)
+            ->with('employee:id,full_name,employee_number,company')
+            ->whereNull('archived_at')
+            ->when($user->isHr(), fn ($q) => $q->where('created_by', $user->id))
+            ->when($request->filled('stage'), fn ($q) => $q->where('financial_stage', $request->input('stage')))
+            ->latest()
+            ->paginate(app(\App\Services\SystemSettingsService::class)->pageSize());
     }
 
     public function show(Request $request, HrTransaction $settlement)
     {
         $this->access($request, $settlement);
 
-        return response()->json(['settlement' => $settlement, 'advances' => $this->ledger->summary($settlement->employee_id, $settlement->id), 'allocations' => $settlement->advanceAllocations()->with('advance:id,reference_number')->get(), 'payments' => $settlement->payments()->get()])->header('Cache-Control', 'no-store');
+        return response()->json(['settlement' => $settlement, 'advances' => $this->ledger->summary($settlement->employee_id, $settlement->company_id, $settlement->id), 'allocations' => $settlement->advanceAllocations()->with('advance:id,reference_number')->get(), 'payments' => $settlement->payments()->get()])->header('Cache-Control', 'no-store');
     }
 
     public function decision(Request $request, HrTransaction $settlement)

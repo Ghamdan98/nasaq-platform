@@ -3,13 +3,16 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
+use App\Models\CompanyMembership;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
+use Tests\Support\UsesCompanyContext;
 
 class UserManagementTest extends TestCase
 {
+    use UsesCompanyContext;
     use RefreshDatabase;
 
     private User $admin;
@@ -65,12 +68,18 @@ class UserManagementTest extends TestCase
         $this->assertTrue($user->hasPermission('pay_settlements'));
         $this->assertSame(0, $user->tokens()->count());
         $this->actingAs($user, 'sanctum');
+        $membership = $user->companyMemberships()->where('company_id', $this->testCompany()->id)->firstOrFail();
+        $membership->fill([
+            'role' => 'member',
+            'permissions_json' => ['view_transactions', 'view_advances', 'pay_settlements'],
+        ])->save();
         $this->getJson('/api/settlement-finance')->assertOk();
         $this->postJson('/api/hr-transactions', [])->assertForbidden();
         $this->postJson('/api/employees', [])->assertForbidden();
         $this->postJson('/api/contracts', [])->assertForbidden();
         $this->postJson('/api/salary-components', [])->assertForbidden();
         $user->update(['denied_permissions_json' => array_merge($user->denied_permissions_json, ['view_transactions'])]);
+        $membership->fill(['permissions_json' => ['view_advances']])->save();
         $this->getJson('/api/settlement-finance')->assertForbidden();
     }
 
@@ -130,17 +139,23 @@ class UserManagementTest extends TestCase
 
     public function test_financial_queue_respects_hr_ownership_and_withdrawn_view_permission(): void
     {
-        $employee = \App\Models\Employee::create(['employee_number' => 'USER-SCOPE', 'full_name' => 'موظف اختبار نطاق الصلاحيات', 'hire_date' => '2020-01-01', 'status' => 'active']);
+        $employee = \App\Models\Employee::create(['company_id' => $this->testCompany()->id, 'employee_number' => 'USER-SCOPE', 'full_name' => 'موظف اختبار نطاق الصلاحيات', 'hire_date' => '2020-01-01', 'status' => 'active']);
         $hr = User::factory()->create(['role' => 'hr', 'permissions_json' => ['post_settlements']]);
         foreach ([$this->admin->id, $hr->id] as $creator) {
-            \App\Models\HrTransaction::create(['employee_id' => $employee->id, 'created_by' => $creator, 'transaction_type' => 'final_settlement', 'reference_number' => 'SCOPE-'.$creator, 'transaction_date' => now()->toDateString(), 'status' => 'calculated']);
+            \App\Models\HrTransaction::create(['company_id' => $employee->company_id, 'employee_id' => $employee->id, 'created_by' => $creator, 'transaction_type' => 'final_settlement', 'reference_number' => 'SCOPE-'.$creator, 'transaction_date' => now()->toDateString(), 'status' => 'calculated']);
         }
         $this->actingAs($hr, 'sanctum');
+        $hrMembership = $hr->companyMemberships()->where('company_id', $this->testCompany()->id)->firstOrFail();
+        $hrMembership->fill(['permissions_json' => ['post_settlements']])->save();
         $this->getJson('/api/settlement-finance')->assertOk()->assertJsonPath('total', 1)->assertJsonPath('data.0.created_by', $hr->id);
         $reviewer = User::factory()->create(['role' => 'reviewer']);
         $this->actingAs($reviewer, 'sanctum');
         $this->getJson('/api/settlement-finance')->assertOk()->assertJsonPath('total', 2);
-        $reviewer->update(['denied_permissions_json' => ['view_transactions']]);
+        $reviewerMembership = $reviewer->companyMemberships()->where('company_id', $this->testCompany()->id)->firstOrFail();
+        $reviewerMembership->fill([
+            'role' => 'member',
+            'permissions_json' => ['review_financial_settlements'],
+        ])->save();
         $this->getJson('/api/settlement-finance')->assertForbidden();
     }
 }

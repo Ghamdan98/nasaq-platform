@@ -16,7 +16,7 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx as Writer;
 
 class EmployeeSpreadsheet
 {
-    public function preview(UploadedFile $file, string $mode, int $userId): EmployeeImport
+    public function preview(UploadedFile $file, string $mode, int $userId, string $companyId): EmployeeImport
     {
         $zip = new \ZipArchive;
         if ($zip->open($file->getRealPath()) !== true) {
@@ -101,7 +101,9 @@ class EmployeeSpreadsheet
                     continue;
                 }
                 $data['status'] = ['نشط' => 'active', 'غير نشط' => 'inactive', 'منتهي الخدمة' => 'terminated'][$data['status'] ?? ''] ?? ($data['status'] ?? null);
-                $existing = Employee::where('company', $data['company'] ?? '')->where('employee_number', $data['employee_number'] ?? '')->first();
+                $existing = Employee::where('company_id', $companyId)
+                    ->where('employee_number', $data['employee_number'] ?? '')
+                    ->first();
                 $data = array_filter($data, fn ($v) => $v !== null);
                 if ($existing) {
                     $data = array_merge($existing->only(array_keys(EmployeeData::HEADERS)), $data);
@@ -112,11 +114,11 @@ class EmployeeSpreadsheet
                         }
                     }
                 }
-                $validator = Validator::make($data, EmployeeData::rules($data, $existing));
+                $validator = Validator::make($data, EmployeeData::rules($data, $existing, false, $companyId));
                 if ($validator->fails()) {
                     $errors = array_merge($errors, $validator->errors()->all());
                 }
-                $key = json_encode([$data['company'] ?? '', $data['employee_number'] ?? '']);
+                $key = (string) ($data['employee_number'] ?? '');
                 if (isset($seen[$key])) {
                     $errors[] = 'كود الموظف مكرر داخل الشركة في الملف.';
                     $rows[$seen[$key]]['errors'][] = 'كود الموظف مكرر داخل الشركة في الملف.';
@@ -139,7 +141,7 @@ class EmployeeSpreadsheet
             $counts[$key]++;
         }
 
-        return EmployeeImport::create(array_merge($counts, ['user_id' => $userId, 'filename' => basename($file->getClientOriginalName()), 'mode' => $mode,
+        return EmployeeImport::create(array_merge($counts, ['company_id' => $companyId, 'user_id' => $userId, 'filename' => basename($file->getClientOriginalName()), 'mode' => $mode,
             'status' => $counts['rejected_count'] ? 'rejected' : 'preview', 'payload' => $rows, 'expires_at' => now()->addDay()]));
     }
 

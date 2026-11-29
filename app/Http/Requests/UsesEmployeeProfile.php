@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Models\Employee;
 use App\Services\Employees\EmployeeData;
+use App\Support\CompanyScope;
 use Illuminate\Validation\ValidationException;
 
 trait UsesEmployeeProfile
@@ -17,7 +18,7 @@ trait UsesEmployeeProfile
         if (! $this->filled('employee_id') || ! is_scalar($this->input('employee_id'))) {
             return;
         }
-        $employee = Employee::find($this->input('employee_id'));
+        $employee = CompanyScope::query(Employee::query(), $this)->find($this->input('employee_id'));
         if (! $employee || $employee->basic_salary === null) {
             return;
         }

@@ -16,6 +16,7 @@ class Employee extends Model
     protected $hidden = ['national_id_or_iqama', 'salary_inclusion', 'basic_salary', 'allowance_1', 'transportation_allowance', 'work_nature_allowance', 'subsistence_allowance', 'food_allowance', 'additional_fixed_allowance', 'other_allowances', 'housing_allowance'];
 
     protected $fillable = [
+        'company_id',
         'employee_number',
         'full_name',
         'national_id_or_iqama',

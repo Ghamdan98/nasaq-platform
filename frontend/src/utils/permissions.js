@@ -1,8 +1,8 @@
 export function hasUserPermission(user, permission) {
   if (permission === 'manage-system-settings') return user?.role === 'developer' && user?.effective_permissions?.includes(permission)
   if (user?.role === 'developer') return false
-  if (user?.role === 'admin') return true
   if (Array.isArray(user?.effective_permissions)) return user.effective_permissions.includes(permission)
+  if (user?.role === 'admin') return true
   if (user?.denied_permissions_json?.includes(permission)) return false
   if (user?.permissions_json?.includes(permission)) return true
   const defaults = {

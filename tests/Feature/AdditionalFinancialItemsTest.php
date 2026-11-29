@@ -6,9 +6,11 @@ use App\Models\Employee;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\UsesCompanyContext;
 
 class AdditionalFinancialItemsTest extends TestCase
 {
+    use UsesCompanyContext;
     use RefreshDatabase;
 
     private function payload(string $type = 'final_settlement'): array
@@ -38,7 +40,7 @@ class AdditionalFinancialItemsTest extends TestCase
     public function test_final_and_leave_saves_preserve_both_item_types_reasons_and_totals(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'hr']), 'sanctum');
-        $employee = Employee::create(['employee_number' => 'ADDITIONAL', 'full_name' => 'Additional Test', 'hire_date' => '2022-01-01', 'status' => 'active']);
+        $employee = Employee::create(['company_id' => $this->testCompany()->id, 'employee_number' => 'ADDITIONAL', 'full_name' => 'Additional Test', 'hire_date' => '2022-01-01', 'status' => 'active']);
         foreach (['final_settlement' => ['13000.25', '12800.15'], 'leave_settlement' => ['3000.25', '2800.15']] as $type => [$gross, $net]) {
             $payload = $this->payload($type) + ['employee_id' => $employee->id, 'net_amount' => 1];
             $saved = $this->postJson('/api/hr-transactions', $payload)->assertCreated()

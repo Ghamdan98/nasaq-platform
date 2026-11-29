@@ -11,6 +11,7 @@ class SalaryComponent extends Model
     use HasFactory;
 
     protected $fillable = [
+        'company_id',
         'employee_id',
         'name',
         'type',

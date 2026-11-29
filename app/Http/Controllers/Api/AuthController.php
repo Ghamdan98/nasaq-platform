@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\User;
+use App\Services\CompanyContextService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 
@@ -24,13 +26,14 @@ class AuthController extends Controller
         $validated['role'] = UserRole::HR->value;
 
         $user = User::create($validated);
-        \App\Models\AuditLog::create(['user_id' => $request->user()->id, 'action' => 'user_created', 'entity_type' => User::class, 'entity_id' => $user->id, 'new_values_json' => ['user' => $user->only(['id', 'name', 'email', 'role', 'status']), 'reason' => 'إنشاء حساب عبر التسجيل الإداري'], 'ip_address' => $request->ip()]);
-        $token = $user->createToken('saudi-hr-settlement')->plainTextToken;
+        AuditLog::create(['user_id' => $request->user()->id, 'action' => 'user_created', 'entity_type' => User::class, 'entity_id' => $user->id, 'new_values_json' => ['user' => $user->only(['id', 'name', 'email', 'role', 'status']), 'reason' => 'إنشاء حساب عبر التسجيل الإداري'], 'ip_address' => $request->ip()]);
+        $issuedToken = $user->createToken('saudi-hr-settlement');
+        $user->withAccessToken($issuedToken->accessToken);
 
         return response()->json([
             'message' => 'User registered successfully.',
             'user' => array_merge($user->toArray(), ['effective_permissions' => $user->effectivePermissions()]),
-            'token' => $token,
+            'token' => $issuedToken->plainTextToken,
         ], 201);
     }
 
@@ -49,7 +52,10 @@ class AuthController extends Controller
             ], 401);
         }
 
-        $token = $user->createToken('saudi-hr-settlement')->plainTextToken;
+        $issuedToken = $user->createToken('saudi-hr-settlement');
+        app(CompanyContextService::class)->activateSoleMembership($issuedToken->accessToken, $user);
+        $user->withAccessToken($issuedToken->accessToken);
+        $token = $issuedToken->plainTextToken;
 
         return response()->json([
             'message' => 'Authenticated successfully.',

@@ -22,7 +22,7 @@ class TransactionWorkflowService
         abort_if($user->isHr() && $transaction->created_by !== $user->id, 403);
 
         return DB::transaction(function () use ($transaction, $user) {
-            app(\App\Services\Advances\AdvanceLedger::class)->lockEmployee($transaction->employee_id);
+            app(\App\Services\Advances\AdvanceLedger::class)->lockEmployee($transaction->employee_id, $transaction->company_id);
             $locked = $this->lock($transaction);
             $this->requireStatus($locked, ['calculated', 'changes_requested']);
             if (empty($locked->calculation_snapshot_json) || $locked->items()->count() === 0) {
@@ -45,7 +45,7 @@ class TransactionWorkflowService
         Gate::forUser($user)->authorize('approve_transactions');
 
         return DB::transaction(function () use ($transaction, $user) {
-            app(\App\Services\Advances\AdvanceLedger::class)->lockEmployee($transaction->employee_id);
+            app(\App\Services\Advances\AdvanceLedger::class)->lockEmployee($transaction->employee_id, $transaction->company_id);
             $locked = $this->lock($transaction);
             $this->requireStatus($locked, ['pending_review']);
             app(\App\Services\Advances\AdvanceSettlementService::class)->beforeApprove($locked);
@@ -72,7 +72,7 @@ class TransactionWorkflowService
         Gate::forUser($user)->authorize('reject_transactions');
 
         return DB::transaction(function () use ($transaction, $user, $reason) {
-            app(\App\Services\Advances\AdvanceLedger::class)->lockEmployee($transaction->employee_id);
+            app(\App\Services\Advances\AdvanceLedger::class)->lockEmployee($transaction->employee_id, $transaction->company_id);
             $locked = $this->lock($transaction);
             $this->requireStatus($locked, ['pending_review']);
             $locked->rejected_by = $user->id;
@@ -91,7 +91,7 @@ class TransactionWorkflowService
         Gate::forUser($user)->authorize('request_transaction_changes');
 
         return DB::transaction(function () use ($transaction, $user, $reason) {
-            app(\App\Services\Advances\AdvanceLedger::class)->lockEmployee($transaction->employee_id);
+            app(\App\Services\Advances\AdvanceLedger::class)->lockEmployee($transaction->employee_id, $transaction->company_id);
             $locked = $this->lock($transaction);
             $this->requireStatus($locked, ['pending_review']);
             $locked->requested_changes_by = $user->id;
@@ -108,7 +108,7 @@ class TransactionWorkflowService
         Gate::forUser($user)->authorize('cancel_transactions');
 
         return DB::transaction(function () use ($transaction, $user, $reason) {
-            app(\App\Services\Advances\AdvanceLedger::class)->lockEmployee($transaction->employee_id);
+            app(\App\Services\Advances\AdvanceLedger::class)->lockEmployee($transaction->employee_id, $transaction->company_id);
             $locked = $this->lock($transaction);
             $this->requireStatus($locked, ['draft', 'calculated', 'changes_requested']);
             $locked->cancelled_by = $user->id;
@@ -127,7 +127,7 @@ class TransactionWorkflowService
         Gate::forUser($user)->authorize('reopen_approved_transaction');
 
         return DB::transaction(function () use ($transaction, $user, $reason) {
-            app(\App\Services\Advances\AdvanceLedger::class)->lockEmployee($transaction->employee_id);
+            app(\App\Services\Advances\AdvanceLedger::class)->lockEmployee($transaction->employee_id, $transaction->company_id);
             $locked = $this->lock($transaction);
             $this->requireStatus($locked, ['approved']);
             if (in_array($locked->financial_stage, ['posted', 'paid'], true)) $this->invalid('لا يمكن إعادة فتح مخالصة مرحلة أو مدفوعة؛ استخدم العكس المالي.');
@@ -171,7 +171,7 @@ class TransactionWorkflowService
         Gate::forUser($user)->authorize('edit_transactions');
         $this->requireStatus($transaction, ['draft', 'calculated', 'changes_requested']);
 
-        if ($user->role === 'hr' && (int) $transaction->created_by !== (int) $user->id) {
+        if ($user->isHr() && (int) $transaction->created_by !== (int) $user->id) {
             abort(403);
         }
     }
@@ -183,7 +183,7 @@ class TransactionWorkflowService
 
     private function lock(HrTransaction $transaction): HrTransaction
     {
-        return HrTransaction::whereKey($transaction->getKey())->lockForUpdate()->firstOrFail();
+        return HrTransaction::where('company_id', $transaction->company_id)->whereKey($transaction->getKey())->lockForUpdate()->firstOrFail();
     }
 
     private function assertNotBlocked(HrTransaction $transaction): void
@@ -237,6 +237,7 @@ class TransactionWorkflowService
     private function audit(HrTransaction $transaction, User $user, string $action, ?array $old, array $new): void
     {
         AuditLog::create([
+            'company_id' => $transaction->company_id,
             'user_id' => $user->id,
             'action' => $action,
             'entity_type' => HrTransaction::class,

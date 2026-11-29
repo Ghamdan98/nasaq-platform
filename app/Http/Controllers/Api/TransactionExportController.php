@@ -6,8 +6,8 @@ use App\Exports\Transactions\HrTransactionExport;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\HrTransaction;
-use App\Models\User;
 use App\Services\HRTransactions\TransactionExportData;
+use App\Support\CompanyScope;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Maatwebsite\Excel\Facades\Excel;
@@ -22,7 +22,7 @@ class TransactionExportController extends Controller
 
     public function excel(Request $request, HrTransaction $transaction)
     {
-        $this->authorizeExport($request->user(), $transaction);
+        $this->authorizeExport($request, $transaction);
         $data = $this->exportData->build($transaction);
         $contents = Excel::raw(new HrTransactionExport($data), \Maatwebsite\Excel\Excel::XLSX);
         $filename = $this->filename($transaction, 'xlsx');
@@ -38,7 +38,7 @@ class TransactionExportController extends Controller
 
     public function pdf(Request $request, HrTransaction $transaction)
     {
-        $this->authorizeExport($request->user(), $transaction);
+        $this->authorizeExport($request, $transaction);
         $data = $this->exportData->build($transaction);
         $html = view('exports.hr-transaction-pdf', compact('data'))->render();
         $mpdf = new Mpdf([
@@ -69,7 +69,7 @@ class TransactionExportController extends Controller
 
     public function printData(Request $request, HrTransaction $transaction)
     {
-        $this->authorizeExport($request->user(), $transaction);
+        $this->authorizeExport($request, $transaction);
 
         $data=$this->exportData->build($transaction);
         unset($data['branding']['logo_path']);
@@ -78,16 +78,17 @@ class TransactionExportController extends Controller
 
     public function printed(Request $request, HrTransaction $transaction)
     {
-        $this->authorizeExport($request->user(), $transaction);
+        $this->authorizeExport($request, $transaction);
         $this->audit($request, $transaction, 'transaction_printed');
 
         return response()->json(['message' => 'Print action recorded.']);
     }
 
-    private function authorizeExport(User $user, HrTransaction $transaction): void
+    private function authorizeExport(Request $request, HrTransaction $transaction): void
     {
-        Gate::forUser($user)->authorize('export_transactions');
-        if ($user->role === 'hr' && (int) $transaction->created_by !== (int) $user->id) {
+        CompanyScope::assert($transaction, $request);
+        Gate::forUser($request->user())->authorize('export_transactions');
+        if ($request->user()->isHr() && (int) $transaction->created_by !== (int) $request->user()->id) {
             abort(403);
         }
     }
@@ -103,6 +104,7 @@ class TransactionExportController extends Controller
     private function audit(Request $request, HrTransaction $transaction, string $action): void
     {
         AuditLog::create([
+            'company_id' => CompanyScope::id($request),
             'user_id' => $request->user()->id,
             'action' => $action,
             'entity_type' => HrTransaction::class,

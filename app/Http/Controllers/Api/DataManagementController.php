@@ -7,6 +7,7 @@ use App\Models\EmployeeAdvance;
 use App\Models\HrTransaction;
 use App\Services\Advances\AdvanceLedger;
 use App\Services\Settlement\SettlementMath as Money;
+use App\Support\CompanyScope;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -18,14 +19,17 @@ class DataManagementController extends Controller
 
     private function access(Request $request): void
     {
-        abort_unless($request->user()->isAdmin(), 403);
+        abort_unless($request->user()->hasPermission('manage_data'), 403);
     }
 
     public function index(Request $request)
     {
         $this->access($request);
         $data = $request->validate(['kind' => 'required|in:advances,settlements', 'search' => 'nullable|string|max:100', 'archived' => 'nullable|in:all,yes,no']);
-        $model = $data['kind'] === 'advances' ? EmployeeAdvance::query() : HrTransaction::query();
+        $model = CompanyScope::query(
+            $data['kind'] === 'advances' ? EmployeeAdvance::query() : HrTransaction::query(),
+            $request,
+        );
         if (($data['archived'] ?? 'all') === 'yes') {
             $model->whereNotNull('archived_at');
         }
@@ -42,11 +46,13 @@ class DataManagementController extends Controller
         return response()->json($result)->header('Cache-Control', 'no-store');
     }
 
-    private function record(string $kind, int $id)
+    private function record(string $kind, int $id, Request $request)
     {
         abort_unless(in_array($kind, ['advances', 'settlements'], true), 404);
 
-        return $kind === 'advances' ? EmployeeAdvance::findOrFail($id) : HrTransaction::findOrFail($id);
+        $query = $kind === 'advances' ? EmployeeAdvance::query() : HrTransaction::query();
+
+        return CompanyScope::query($query, $request)->findOrFail($id);
     }
 
     private function inspect(string $kind, $record): array
@@ -97,22 +103,22 @@ class DataManagementController extends Controller
     {
         $this->access($request);
 
-        return response()->json($this->inspect($kind, $this->record($kind, $id)))->header('Cache-Control', 'no-store');
+        return response()->json($this->inspect($kind, $this->record($kind, $id, $request)))->header('Cache-Control', 'no-store');
     }
 
     public function updateAdvance(Request $request, int $id)
     {
         $this->access($request);
         $data = $request->validate(['original_amount' => 'required|numeric|decimal:0,2|min:0.01|max:9999999999.99', 'notes' => 'nullable|string|max:2000', 'reason' => 'required|string|min:10|max:2000']);
-        $advance = EmployeeAdvance::findOrFail($id);
+        $advance = CompanyScope::query(EmployeeAdvance::query(), $request)->findOrFail($id);
 
         return DB::transaction(function () use ($request, $advance, $data) {
-            $this->ledger->lockEmployee($advance->employee_id);
-            $advance = EmployeeAdvance::lockForUpdate()->findOrFail($advance->id);
+            $this->ledger->lockEmployee($advance->employee_id, $advance->company_id);
+            $advance = EmployeeAdvance::where('company_id', $advance->company_id)->lockForUpdate()->findOrFail($advance->id);
             $this->ledger->ensure(! $advance->disbursed_at && ! $advance->transactions()->exists() && ! $advance->allocations()->exists() && in_array($advance->status, ['requested', 'approved'], true), 'يمكن تعديل الطلب غير المصروف فقط.');
             $old = $advance->attributesToArray();
             $advance->update(['original_amount' => $data['original_amount'], 'notes' => $data['notes'] ?? null, 'repayment_plan' => null, 'monthly_installment' => null, 'status' => 'requested', 'approved_at' => null, 'approved_by' => null, 'approval_reference' => null]);
-            $this->ledger->audit($request->user(), 'advance_request_corrected', EmployeeAdvance::class, $advance->id, ['reason' => $data['reason'], 'before' => $old, 'after' => $advance->attributesToArray()]);
+            $this->ledger->audit($request->user(), 'advance_request_corrected', EmployeeAdvance::class, $advance->id, ['reason' => $data['reason'], 'before' => $old, 'after' => $advance->attributesToArray()], $advance->company_id);
 
             return response()->json($advance);
         });
@@ -122,14 +128,14 @@ class DataManagementController extends Controller
     {
         $this->access($request);
         $data = $request->validate(['archived' => 'required|boolean', 'reason' => 'required|string|min:10|max:2000']);
-        $record = $this->record($kind, $id);
+        $record = $this->record($kind, $id, $request);
 
         return DB::transaction(function () use ($request, $record, $data) {
-            $this->ledger->lockEmployee($record->employee_id);
-            $record = $record->newQuery()->lockForUpdate()->findOrFail($record->id);
+            $this->ledger->lockEmployee($record->employee_id, $record->company_id);
+            $record = $record->newQuery()->where('company_id', $record->company_id)->lockForUpdate()->findOrFail($record->id);
             $this->ledger->ensure(! $data['archived'] || $record->status === 'cancelled', 'الأرشفة للسجلات الملغاة فقط؛ ألغِ الأثر المالي أولًا.');
             $record->forceFill(['archived_at' => $data['archived'] ? now() : null])->save();
-            $this->ledger->audit($request->user(), $data['archived'] ? 'record_archived' : 'record_unarchived', get_class($record), $record->id, ['reason' => $data['reason']]);
+            $this->ledger->audit($request->user(), $data['archived'] ? 'record_archived' : 'record_unarchived', get_class($record), $record->id, ['reason' => $data['reason']], $record->company_id);
 
             return response()->json(['message' => 'تم تحديث الأرشفة. استعادة العرض لا تلغي الإلغاء المالي.']);
         });
@@ -139,11 +145,11 @@ class DataManagementController extends Controller
     {
         $this->access($request);
         $data = $request->validate(['reason' => 'required|string|min:10|max:2000', 'confirmation' => 'required|string', 'incorrect_data' => 'required|accepted']);
-        $record = $this->record($kind, $id);
+        $record = $this->record($kind, $id, $request);
 
         return DB::transaction(function () use ($request, $kind, $record, $data) {
-            $this->ledger->lockEmployee($record->employee_id);
-            $record = $record->newQuery()->lockForUpdate()->findOrFail($record->id);
+            $this->ledger->lockEmployee($record->employee_id, $record->company_id);
+            $record = $record->newQuery()->where('company_id', $record->company_id)->lockForUpdate()->findOrFail($record->id);
             $inspection = $this->inspect($kind, $record);
             $this->ledger->ensure($inspection['can_delete'], implode(' ', $inspection['blockers']));
             $this->ledger->ensure($data['confirmation'] === 'DELETE-'.$record->id, 'اكتب رمز التأكيد كما هو.');
@@ -157,9 +163,9 @@ class DataManagementController extends Controller
             if ($kind === 'settlements') {
                 $snapshot['ledger_entries'] = DB::table('advance_transactions')->where('hr_transaction_id', $record->id)->get()->toArray();
             }
-            $backup = 'data-management/'.now()->format('Ymd-His').'-'.$kind.'-'.$record->id.'-'.bin2hex(random_bytes(8)).'.encrypted';
+            $backup = 'companies/'.$record->company_id.'/data-management/'.now()->format('Ymd-His').'-'.$kind.'-'.$record->id.'-'.bin2hex(random_bytes(8)).'.encrypted';
             abort_unless(Storage::disk('local')->put($backup, Crypt::encryptString(json_encode($snapshot, JSON_THROW_ON_ERROR))), 500, 'تعذر حفظ النسخة الاحتياطية؛ لم يتم الحذف.');
-            $this->ledger->audit($request->user(), 'data_permanently_deleted', get_class($record), $record->id, ['reason' => $data['reason'], 'reference' => $record->reference_number, 'employee_id' => $record->employee_id, 'backup' => $backup, 'incorrect_data' => true]);
+            $this->ledger->audit($request->user(), 'data_permanently_deleted', get_class($record), $record->id, ['reason' => $data['reason'], 'reference' => $record->reference_number, 'employee_id' => $record->employee_id, 'backup' => $backup, 'incorrect_data' => true], $record->company_id);
             if ($kind === 'advances') {
                 // Explicitly scoped maintenance, after zero-balance and dependency checks.
                 DB::table('advance_transactions')->where('advance_id', $record->id)->whereNotNull('reversal_of_id')->delete();

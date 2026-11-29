@@ -41,12 +41,15 @@ class EmployeeData
         return $data;
     }
 
-    public static function rules(array $data, ?Employee $employee = null, bool $partial = false): array
+    public static function rules(array $data, ?Employee $employee = null, bool $partial = false, ?string $companyId = null): array
     {
         $company = $data['company'] ?? $employee?->company ?? 'الشركة الرئيسية';
         $required = $partial ? 'sometimes' : 'required';
+        $employeeNumberUnique = Rule::unique('employees')
+            ->where($companyId ? 'company_id' : 'company', $companyId ?: $company)
+            ->ignore($employee?->id);
         $rules = [
-            'employee_number' => [$required, 'required', 'string', 'max:100', Rule::unique('employees')->where('company', $company)->ignore($employee?->id)],
+            'employee_number' => [$required, 'required', 'string', 'max:100', $employeeNumberUnique],
             'company' => [$required, 'required', 'string', 'max:150'],
             'full_name' => [$required, 'required', 'string', 'max:255'],
             'hire_date' => [$required, 'required', 'date_format:Y-m-d'],

@@ -10,6 +10,24 @@ export const exportDeveloperSettings = () => download('/developer/settings/expor
 export const uploadBranding = file => { const body = new FormData(); body.append('file', file); return request('/developer/branding/upload', { method: 'POST', body }) }
 
 export const getProfile = () => request('/auth/profile')
+export const companyBootstrapStatus = () => request('/company/bootstrap-status')
+export const bootstrapCompany = body => request('/companies/bootstrap', { method: 'POST', body })
+export const companyMemberships = () => request('/company/memberships')
+export const selectCompanyContext = company_id => request('/company/context', { method: 'POST', body: { company_id } })
+export const currentCompanyContext = () => request('/company/context')
+export const companySetup = () => request('/company/setup')
+export const saveCompanySetupDraft = body => request('/company/setup/draft', { method: 'PUT', body })
+export const reviewCompanySetup = body => request('/company/setup/review', { method: 'POST', body })
+export const completeCompanySetup = body => request('/company/setup/complete', { method: 'POST', body })
+export const companyFinancialSetup = () => request('/company/financial-setup')
+export const saveCompanyFinancialSetupDraft = body => request('/company/financial-setup/draft', { method: 'PUT', body })
+export const reviewCompanyFinancialSetup = body => request('/company/financial-setup/review', { method: 'POST', body })
+export const approveCompanyFinancialSetup = body => request('/company/financial-setup/approve', { method: 'POST', body })
+export const companyMembers = () => request('/company/members')
+export const eligibleCompanyUsers = () => request('/company/members/eligible-users')
+export const addCompanyMember = body => request('/company/members', { method: 'POST', body })
+export const updateCompanyMember = (id, body) => request(`/company/members/${id}`, { method: 'PUT', body })
+export const removeCompanyMember = id => request(`/company/members/${id}`, { method: 'DELETE', body: {} })
 export const userPermissions = () => request('/users/permissions')
 export const listUsers = filters => request(`/users?${new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== ''))}`)
 export const saveUser = (body, id) => request(id ? `/users/${id}` : '/users', { method: id ? 'PUT' : 'POST', body })
@@ -55,6 +73,7 @@ async function request(path, { method = 'GET', body, token = authToken() } = {})
       window.dispatchEvent(new Event('auth-expired'))
     }
     const error = new Error(buildError(payload))
+    error.status = response.status
     error.errors = payload.errors || {}
     throw error
   }

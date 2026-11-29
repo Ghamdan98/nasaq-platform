@@ -13,9 +13,9 @@ use Illuminate\Validation\ValidationException;
 
 class AdvanceLedger
 {
-    public function lockEmployee(int $id): Employee
+    public function lockEmployee(int $id, string $companyId): Employee
     {
-        return Employee::whereKey($id)->lockForUpdate()->firstOrFail();
+        return Employee::where('company_id', $companyId)->whereKey($id)->lockForUpdate()->firstOrFail();
     }
 
     public function balance(EmployeeAdvance $advance): string
@@ -33,13 +33,13 @@ class AdvanceLedger
         return Money::roundMoney($advance->allocations()->where('status', 'reserved')->when($except, fn ($q) => $q->where('hr_transaction_id', '!=', $except))->sum('allocated_amount'));
     }
 
-    public function summary(int $employeeId, ?int $except = null): array
+    public function summary(int $employeeId, string $companyId, ?int $except = null): array
     {
         $items = [];
         $total = '0';
         $available = '0';
         $reserved = '0';
-        foreach (EmployeeAdvance::where('employee_id', $employeeId)->orderBy('id')->get() as $advance) {
+        foreach (EmployeeAdvance::where('company_id', $companyId)->where('employee_id', $employeeId)->orderBy('id')->get() as $advance) {
             if (! $advance->disbursed_at || $advance->status === 'cancelled') {
                 continue;
             }
@@ -71,9 +71,9 @@ class AdvanceLedger
             'effective_status' => $advance->disbursed_at && in_array($advance->status, ['active', 'suspended']) && Money::compare($balance, '0') === 0 ? 'settled' : $advance->status]);
     }
 
-    public function audit(User $user, string $action, string $entity, int $id, array $details = []): void
+    public function audit(User $user, string $action, string $entity, int $id, array $details, string $companyId): void
     {
-        AuditLog::create(['user_id' => $user->id, 'action' => $action, 'entity_type' => $entity, 'entity_id' => $id, 'new_values_json' => $details, 'ip_address' => request()->ip()]);
+        AuditLog::create(['company_id' => $companyId, 'user_id' => $user->id, 'action' => $action, 'entity_type' => $entity, 'entity_id' => $id, 'new_values_json' => $details, 'ip_address' => request()->ip()]);
     }
 
     public function approve(EmployeeAdvance $advance, User $user, string $reference): EmployeeAdvance
@@ -81,11 +81,11 @@ class AdvanceLedger
         abort_unless($user->hasPermission('approve_advances'), 403);
 
         return DB::transaction(function () use ($advance, $user, $reference) {
-            $this->lockEmployee($advance->employee_id);
-            $advance = EmployeeAdvance::lockForUpdate()->findOrFail($advance->id);
+            $this->lockEmployee($advance->employee_id, $advance->company_id);
+            $advance = EmployeeAdvance::where('company_id', $advance->company_id)->lockForUpdate()->findOrFail($advance->id);
             $this->ensure($advance->status === 'requested', 'السلفة ليست طلبًا قابلًا للاعتماد.');
             $advance->update(['status' => 'approved', 'approved_by' => $user->id, 'approved_at' => now(), 'approval_reference' => $reference]);
-            $this->audit($user, 'advance_approved', EmployeeAdvance::class, $advance->id, ['reference' => $reference]);
+            $this->audit($user, 'advance_approved', EmployeeAdvance::class, $advance->id, ['reference' => $reference], $advance->company_id);
 
             return $advance->fresh();
         });
@@ -96,16 +96,16 @@ class AdvanceLedger
         abort_unless($user->hasPermission('post_advance_movements'), 403);
 
         return DB::transaction(function () use ($advance, $user, $type, $data) {
-            $this->lockEmployee($advance->employee_id);
-            $advance = EmployeeAdvance::lockForUpdate()->findOrFail($advance->id);
+            $this->lockEmployee($advance->employee_id, $advance->company_id);
+            $advance = EmployeeAdvance::where('company_id', $advance->company_id)->lockForUpdate()->findOrFail($advance->id);
             $amount = $type === 'disbursement' ? $advance->original_amount : Money::roundMoney($data['amount']);
-            if ($existing = AdvanceTransaction::where('idempotency_key', $data['idempotency_key'])->first()) {
+            if ($existing = AdvanceTransaction::where('company_id', $advance->company_id)->where('idempotency_key', $data['idempotency_key'])->first()) {
                 $this->ensure($existing->advance_id === $advance->id && $existing->transaction_type === $type && Money::compare($existing->amount, $amount) === 0 && $existing->reference_number === $data['reference_number'], 'مفتاح العملية مستخدم ببيانات مختلفة.');
                 $this->ensure($existing->transaction_date === $data['transaction_date'] && (! $existing->payment_method || $existing->payment_method === $data['method']), 'مفتاح العملية مستخدم بتاريخ أو طريقة دفع مختلفة.');
 
                 return $existing;
             }
-            $this->ensure(! AdvanceTransaction::where('advance_id', $advance->id)->where('transaction_type', $type)->where('reference_number', $data['reference_number'])->exists(), 'سبق تسجيل مستند الحركة لهذه السلفة، حتى لو تغير مفتاح الإرسال.');
+            $this->ensure(! AdvanceTransaction::where('company_id', $advance->company_id)->where('advance_id', $advance->id)->where('transaction_type', $type)->where('reference_number', $data['reference_number'])->exists(), 'سبق تسجيل مستند الحركة لهذه السلفة، حتى لو تغير مفتاح الإرسال.');
             if ($type === 'disbursement') {
                 $this->ensure($advance->status === 'approved' && ! $advance->disbursed_at, 'يجب اعتماد السلفة قبل صرفها، ولا يمكن صرفها مرتين.');
                 $advance->update(['status' => 'active', 'disbursed_at' => $data['transaction_date'], 'payment_method' => $data['method'], 'evidence_reference' => $data['reference_number']]);
@@ -114,10 +114,10 @@ class AdvanceLedger
                 $this->ensure($data['transaction_date'] >= $advance->disbursed_at, 'تاريخ السداد لا يسبق تاريخ الصرف.');
                 $this->ensure(Money::compare($amount, $this->balance($advance)) <= 0, 'السداد يتجاوز رصيد السلفة.');
             }
-            $entry = AdvanceTransaction::create(['advance_id' => $advance->id, 'transaction_type' => $type, 'amount' => $amount,
+            $entry = AdvanceTransaction::create(['company_id' => $advance->company_id, 'advance_id' => $advance->id, 'transaction_type' => $type, 'amount' => $amount,
                 'direction' => $type === 'disbursement' ? 1 : -1, 'transaction_date' => $data['transaction_date'], 'reference_number' => $data['reference_number'],
                 'idempotency_key' => $data['idempotency_key'], 'payment_method' => $data['method'], 'notes' => $data['notes'] ?? null, 'created_by' => $user->id]);
-            $this->audit($user, 'advance_'.$type, EmployeeAdvance::class, $advance->id, ['entry_id' => $entry->id, 'amount' => $amount]);
+            $this->audit($user, 'advance_'.$type, EmployeeAdvance::class, $advance->id, ['entry_id' => $entry->id, 'amount' => $amount], $advance->company_id);
 
             return $entry;
         });
@@ -128,20 +128,20 @@ class AdvanceLedger
         abort_unless($user->hasPermission('reverse_advance_movements'), 403);
 
         return DB::transaction(function () use ($advance, $entry, $user, $data) {
-            $this->lockEmployee($advance->employee_id);
-            $advance = EmployeeAdvance::lockForUpdate()->findOrFail($advance->id);
+            $this->lockEmployee($advance->employee_id, $advance->company_id);
+            $advance = EmployeeAdvance::where('company_id', $advance->company_id)->lockForUpdate()->findOrFail($advance->id);
             $this->ensure($entry->advance_id === $advance->id && ! $entry->hr_transaction_id && $entry->transaction_type !== 'reversal', 'اعكس حركات المخالصات من مسار إلغاء المخالصة، ولا تعكس مستندًا عكسيًا.');
-            if ($existing = AdvanceTransaction::where('reversal_of_id', $entry->id)->first()) {
+            if ($existing = AdvanceTransaction::where('company_id', $advance->company_id)->where('reversal_of_id', $entry->id)->first()) {
                 return $existing;
             }
             if ($entry->direction > 0) {
                 $this->ensure(Money::compare($this->balance($advance), $entry->amount) === 0 && Money::compare($this->reserved($advance), '0') === 0, 'لا يمكن عكس الصرف قبل عكس السداد والتخصيصات المرتبطة.');
                 $advance->update(['status' => 'cancelled']);
             }
-            $reversal = AdvanceTransaction::create(['advance_id' => $advance->id, 'transaction_type' => 'reversal', 'amount' => $entry->amount,
+            $reversal = AdvanceTransaction::create(['company_id' => $advance->company_id, 'advance_id' => $advance->id, 'transaction_type' => 'reversal', 'amount' => $entry->amount,
                 'direction' => -$entry->direction, 'transaction_date' => $data['transaction_date'], 'reference_number' => $data['reference_number'],
                 'idempotency_key' => 'reverse:'.$entry->id, 'reversal_of_id' => $entry->id, 'notes' => $data['notes'], 'created_by' => $user->id]);
-            $this->audit($user, 'advance_reversed', EmployeeAdvance::class, $advance->id, ['entry_id' => $reversal->id, 'original_entry_id' => $entry->id, 'reason' => $data['notes']]);
+            $this->audit($user, 'advance_reversed', EmployeeAdvance::class, $advance->id, ['entry_id' => $reversal->id, 'original_entry_id' => $entry->id, 'reason' => $data['notes']], $advance->company_id);
 
             return $reversal;
         });

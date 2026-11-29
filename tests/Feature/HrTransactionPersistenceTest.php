@@ -8,9 +8,11 @@ use App\Models\HrTransaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\UsesCompanyContext;
 
 class HrTransactionPersistenceTest extends TestCase
 {
+    use UsesCompanyContext;
     use RefreshDatabase;
 
     public function test_hr_transaction_calculation_endpoint_does_not_persist(): void
@@ -349,12 +351,14 @@ class HrTransactionPersistenceTest extends TestCase
     private function makeEmployeeAndContract(): array
     {
         $employee = Employee::create([
+            'company_id' => $this->testCompany()->id,
             'employee_number' => 'EMP-'.uniqid(),
             'full_name' => 'Test Employee',
             'hire_date' => '2020-01-01',
             'status' => 'active',
         ]);
         $contract = Contract::create([
+            'company_id' => $employee->company_id,
             'employee_id' => $employee->id,
             'contract_type' => 'indefinite',
             'start_date' => '2020-01-01',

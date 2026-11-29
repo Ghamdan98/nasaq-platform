@@ -10,10 +10,12 @@ use App\Models\HrTransactionDeduction;
 use App\Models\HrTransactionItem;
 use App\Services\HRTransactions\HRTransactionEngine;
 use App\Services\HRTransactions\TransactionWorkflowService;
+use App\Support\CompanyScope;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Validation\Rule;
 
 class HrTransactionController extends Controller
 {
@@ -34,13 +36,17 @@ class HrTransactionController extends Controller
         $payload = $form->validated();
         $payload['transaction_type'] = $transactionType;
 
-        return response()->json(\App\Http\Requests\CalculationContextInput::describe($payload, HRTransactionEngine::calculate($payload)));
+        return response()->json(\App\Http\Requests\CalculationContextInput::describe($payload, HRTransactionEngine::calculate($payload, CompanyScope::id($request))));
     }
 
     public function index(Request $request)
     {
         $request->user()->can('view_transactions') || abort(403);
-        $query = HrTransaction::with(['employee', 'contract', 'items', 'deductions', 'adjustments'])->whereNull('archived_at')->orderByDesc('transaction_date')->orderByDesc('id');
+        $query = CompanyScope::query(HrTransaction::query(), $request)
+            ->with(['employee', 'contract', 'items', 'deductions', 'adjustments'])
+            ->whereNull('archived_at')
+            ->orderByDesc('transaction_date')
+            ->orderByDesc('id');
 
         if ($request->user()->isHr()) {
             $query->where('created_by', $request->user()->id);
@@ -84,10 +90,11 @@ class HrTransactionController extends Controller
         return response()->json($query->paginate(app(\App\Services\SystemSettingsService::class)->pageSize()));
     }
 
-    public function show(HrTransaction $hrTransaction)
+    public function show(Request $request, HrTransaction $hrTransaction)
     {
-        request()->user()->can('view_transactions') || abort(403);
-        abort_if(request()->user()->isHr() && $hrTransaction->created_by !== request()->user()->id, 403);
+        CompanyScope::assert($hrTransaction, $request);
+        $request->user()->can('view_transactions') || abort(403);
+        abort_if($request->user()->isHr() && $hrTransaction->created_by !== $request->user()->id, 403);
         $transaction = $hrTransaction->load([
             'employee',
             'contract',
@@ -98,6 +105,7 @@ class HrTransactionController extends Controller
             'versions.createdBy',
         ]);
         $auditTimeline = AuditLog::with('user')
+            ->where('company_id', $hrTransaction->company_id)
             ->where('entity_type', HrTransaction::class)
             ->where('entity_id', $transaction->id)
             ->orderBy('created_at')
@@ -130,18 +138,20 @@ class HrTransactionController extends Controller
     public function store(Request $request)
     {
         $request->user()->can('create_transactions') || abort(403);
+        $companyId = CompanyScope::id($request);
         $validated = $this->validateSaveInput($request, $request->input('transaction_type', 'final_settlement'));
-        $calculation = HRTransactionEngine::calculate($validated);
+        $calculation = HRTransactionEngine::calculate($validated, $companyId);
 
-        $transaction = DB::transaction(function () use ($request, $validated, $calculation) {
-            app(\App\Services\Advances\AdvanceLedger::class)->lockEmployee($validated['employee_id']);
+        $transaction = DB::transaction(function () use ($request, $validated, $calculation, $companyId) {
+            app(\App\Services\Advances\AdvanceLedger::class)->lockEmployee($validated['employee_id'], $companyId);
             $user = $request->user();
             $transaction = HrTransaction::create([
+                'company_id' => $companyId,
                 'employee_id' => $validated['employee_id'] ?? null,
                 'contract_id' => $validated['contract_id'] ?? null,
                 'transaction_type' => $calculation['transaction_type'] ?? $validated['transaction_type'] ?? 'final_settlement',
                 'transaction_date' => $validated['transaction_date'] ?? now()->toDateString(),
-                'reference_number' => $this->generateReferenceNumber($calculation['transaction_type'] ?? $validated['transaction_type'] ?? 'final_settlement', $validated['transaction_date'] ?? now()->toDateString()),
+                'reference_number' => $this->generateReferenceNumber($calculation['transaction_type'] ?? $validated['transaction_type'] ?? 'final_settlement', $validated['transaction_date'] ?? now()->toDateString(), $companyId),
                 'status' => 'calculated',
                 'review_status' => $calculation['review_status'] ?? ($validated['review_status'] ?? 'valid'),
                 'gross_amount' => $calculation['gross_entitlements'] ?? $calculation['gross_leave_amount'] ?? 0,
@@ -172,19 +182,21 @@ class HrTransactionController extends Controller
 
     public function update(Request $request, HrTransaction $hrTransaction)
     {
+        CompanyScope::assert($hrTransaction, $request);
         $this->workflow->assertEditable($hrTransaction, $request->user());
         if ($request->has('status')) {
             throw ValidationException::withMessages(['status' => 'Status changes must use the dedicated workflow actions.']);
         }
+        $companyId = CompanyScope::id($request);
         $validated = $this->validateSaveInput($request, $request->input('transaction_type', $hrTransaction->transaction_type));
         $validated['_advance_transaction_id'] = $hrTransaction->id;
-        $calculation = HRTransactionEngine::calculate($validated);
+        $calculation = HRTransactionEngine::calculate($validated, $companyId);
 
-        $transaction = DB::transaction(function () use ($request, $hrTransaction, $validated, $calculation) {
-            app(\App\Services\Advances\AdvanceLedger::class)->lockEmployee($hrTransaction->employee_id);
+        $transaction = DB::transaction(function () use ($request, $hrTransaction, $validated, $calculation, $companyId) {
+            app(\App\Services\Advances\AdvanceLedger::class)->lockEmployee($hrTransaction->employee_id, $companyId);
             abort_unless((int) $validated['employee_id'] === (int) $hrTransaction->employee_id, 422, 'لا يمكن تغيير الموظف في مخالصة محفوظة. أنشئ مخالصة مستقلة.');
             $user = $request->user();
-            $hrTransaction = HrTransaction::whereKey($hrTransaction->id)->lockForUpdate()->firstOrFail();
+            $hrTransaction = HrTransaction::where('company_id', $companyId)->whereKey($hrTransaction->id)->lockForUpdate()->firstOrFail();
             $this->workflow->assertEditable($hrTransaction, $user);
             $oldValues = $hrTransaction->toArray();
             $hrTransaction->fill([
@@ -208,6 +220,7 @@ class HrTransactionController extends Controller
                 $hrTransaction->reference_number = $this->generateReferenceNumber(
                     $hrTransaction->transaction_type,
                     $validated['transaction_date'] ?? now()->toDateString(),
+                    $companyId,
                 );
             }
 
@@ -229,6 +242,7 @@ class HrTransactionController extends Controller
 
     public function adjustItem(Request $request, HrTransaction $hrTransaction, $item)
     {
+        CompanyScope::assert($hrTransaction, $request);
         $request->user()->can('adjust_transaction_values') || abort(403);
         $validated = $request->validate([
             'approved_amount' => ['required', 'numeric', 'min:0'],
@@ -237,7 +251,7 @@ class HrTransactionController extends Controller
         ]);
 
         return DB::transaction(function () use ($request, $hrTransaction, $item, $validated) {
-            $hrTransaction = HrTransaction::whereKey($hrTransaction->id)->lockForUpdate()->firstOrFail();
+            $hrTransaction = HrTransaction::where('company_id', $hrTransaction->company_id)->whereKey($hrTransaction->id)->lockForUpdate()->firstOrFail();
             $this->workflow->assertAdjustable($hrTransaction);
             $record = ($validated['item_type'] ?? 'entitlement') === 'deduction'
                 ? $hrTransaction->deductions()->whereKey($item)->first()
@@ -290,12 +304,13 @@ class HrTransactionController extends Controller
 
     public function revertAdjustment(Request $request, HrTransaction $hrTransaction, $item)
     {
+        CompanyScope::assert($hrTransaction, $request);
         $request->user()->can('adjust_transaction_values') || abort(403);
         $validated = $request->validate([
             'item_type' => ['nullable', 'in:entitlement,deduction'],
         ]);
         return DB::transaction(function () use ($request, $hrTransaction, $item, $validated) {
-            $hrTransaction = HrTransaction::whereKey($hrTransaction->id)->lockForUpdate()->firstOrFail();
+            $hrTransaction = HrTransaction::where('company_id', $hrTransaction->company_id)->whereKey($hrTransaction->id)->lockForUpdate()->firstOrFail();
             $this->workflow->assertAdjustable($hrTransaction);
             $record = ($validated['item_type'] ?? 'entitlement') === 'deduction'
                 ? $hrTransaction->deductions()->whereKey($item)->first()
@@ -346,16 +361,21 @@ class HrTransactionController extends Controller
 
     public function submitReview(Request $request, HrTransaction $hrTransaction)
     {
+        CompanyScope::assert($hrTransaction, $request);
+
         return response()->json($this->workflow->submit($hrTransaction, $request->user()));
     }
 
     public function approve(Request $request, HrTransaction $hrTransaction)
     {
+        CompanyScope::assert($hrTransaction, $request);
+
         return response()->json($this->workflow->approve($hrTransaction, $request->user()));
     }
 
     public function reject(Request $request, HrTransaction $hrTransaction)
     {
+        CompanyScope::assert($hrTransaction, $request);
         $validated = $request->validate([
             'reason' => ['required', 'string', 'min:3'],
         ]);
@@ -365,6 +385,7 @@ class HrTransactionController extends Controller
 
     public function requestChanges(Request $request, HrTransaction $hrTransaction)
     {
+        CompanyScope::assert($hrTransaction, $request);
         $validated = $request->validate([
             'reason' => ['required', 'string', 'min:3'],
         ]);
@@ -374,6 +395,7 @@ class HrTransactionController extends Controller
 
     public function cancel(Request $request, HrTransaction $hrTransaction)
     {
+        CompanyScope::assert($hrTransaction, $request);
         $validated = $request->validate([
             'reason' => ['required', 'string', 'min:3'],
         ]);
@@ -383,6 +405,7 @@ class HrTransactionController extends Controller
 
     public function reopen(Request $request, HrTransaction $hrTransaction)
     {
+        CompanyScope::assert($hrTransaction, $request);
         $validated = $request->validate([
             'reason' => ['required', 'string', 'min:3'],
         ]);
@@ -397,8 +420,8 @@ class HrTransactionController extends Controller
         }
         $validated = $request->validate([
             'transaction_type' => ['required', 'in:final_settlement,leave_settlement'],
-            'employee_id' => ['required', 'exists:employees,id'],
-            'contract_id' => ['nullable', 'exists:contracts,id'],
+            'employee_id' => ['required', Rule::exists('employees', 'id')->where('company_id', CompanyScope::id($request))],
+            'contract_id' => ['nullable', Rule::exists('contracts', 'id')->where('company_id', CompanyScope::id($request))],
             'transaction_date' => ['sometimes', 'required', 'date'],
             'status' => ['prohibited'],
             'review_status' => ['nullable', 'string'],
@@ -415,13 +438,14 @@ class HrTransactionController extends Controller
         return array_merge($validated, $form->validated());
     }
 
-    protected function generateReferenceNumber(string $transactionType, string $date): string
+    protected function generateReferenceNumber(string $transactionType, string $date, string $companyId): string
     {
         $prefix = app(\App\Services\SystemSettingsService::class)->get($transactionType === 'leave_settlement' ? 'documents.leave_prefix' : 'documents.settlement_prefix');
         $year = Carbon::parse($date)->format('Y');
         $pattern = $prefix.'-'.$year.'-';
 
-        $latest = HrTransaction::where('reference_number', 'like', $pattern.'%')
+        $latest = HrTransaction::where('company_id', $companyId)
+            ->where('reference_number', 'like', $pattern.'%')
             ->orderByRaw('CAST(SUBSTR(reference_number, '.(strlen($pattern) + 1).') AS INTEGER) DESC')
             ->value('reference_number');
 
@@ -595,6 +619,7 @@ class HrTransactionController extends Controller
     protected function logAudit(HrTransaction $transaction, $user, string $action, mixed $oldValues, mixed $newValues): void
     {
         AuditLog::create([
+            'company_id' => $transaction->company_id,
             'user_id' => $user?->id,
             'action' => $action,
             'entity_type' => HrTransaction::class,
