@@ -12,6 +12,15 @@ foreach (['hr', 'reviewer', 'admin'] as $role) {
         'name' => "Audit $role", 'password' => 'audit-test-password', 'role' => $role, 'status' => 'active',
     ]);
 }
+App\Models\User::firstOrCreate(['email' => 'finance-e2e@example.test'], [
+    'name' => 'Audit Finance Admin', 'password' => 'FinanceE2E123!', 'role' => 'admin', 'status' => 'active',
+]);
+if ($password = getenv('E2E_DEVELOPER_PASSWORD')) {
+    App\Models\User::updateOrCreate(['email' => 'developer-e2e@example.test'], [
+        'name' => 'Audit Developer', 'password' => $password, 'role' => 'developer', 'status' => 'active',
+        'permissions_json' => ['manage-system-settings'],
+    ]);
+}
 $employee = App\Models\Employee::firstOrCreate(['employee_number' => 'AUDIT-E2E'], [
     'full_name' => 'Audit Employee', 'hire_date' => '2022-01-01', 'status' => 'active',
 ]);

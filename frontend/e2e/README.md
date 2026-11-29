@@ -1,19 +1,21 @@
 # Phase 6 real backend audit
 
-Tests use installed Chrome, real Laravel HTTP responses, and a dedicated SQLite file. Success paths do not mock APIs. Only the explicit network-failure test aborts a request.
+Integration tests use installed Chrome, real Laravel HTTP responses, and a dedicated SQLite file. Employee-directory UI tests use mocked employee responses; the network-failure test aborts a request explicitly.
 
-From the project root, prepare the isolated database and start its API in terminal 1:
+From the project root, prepare the isolated database and start its API in terminal 1 (open PowerShell with `-ExecutionPolicy Bypass` so the local runtime script can load):
 
 ```powershell
 $env:APP_ENV='testing'
+. ./scripts/php-runtime.ps1
 $env:DB_CONNECTION='sqlite'
-$env:DB_DATABASE='C:/xampp/htdocs/Settlement/database/phase6-e2e.sqlite'
+$env:DB_DATABASE=Join-Path (Get-Location) 'database/phase6-e2e.sqlite'
 $env:DB_URL=''
 $env:CACHE_STORE='array'
 $env:SESSION_DRIVER='array'
+$env:E2E_DEVELOPER_PASSWORD='IsolatedDeveloper123!'
 if (!(Test-Path -LiteralPath database/phase6-e2e.sqlite)) { New-Item -ItemType File -Path database/phase6-e2e.sqlite | Out-Null }
 php frontend/e2e/seed.php
-php -S 127.0.0.1:8001 -t public public/index.php
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/serve-local.ps1 -Port 8001
 ```
 
 The seeder checks both environment and database filename before migrating or creating fixtures. It never resets a database. Run this only in a new terminal; close it afterward to discard its test environment variables.
@@ -32,6 +34,7 @@ Terminal 3:
 ```powershell
 cd frontend
 $env:E2E_BASE_URL='http://127.0.0.1:5174'
+$env:E2E_DEVELOPER_PASSWORD='IsolatedDeveloper123!'
 npx playwright test
 ```
 

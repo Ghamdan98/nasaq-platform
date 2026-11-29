@@ -67,6 +67,9 @@ return [
 
     'timezone' => 'UTC',
 
+    // Calendar dates for financial entries use the business day, while timestamps stay in UTC.
+    'business_timezone' => env('BUSINESS_TIMEZONE', 'Asia/Riyadh'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration

@@ -21,6 +21,8 @@ const navItems = [
   { label: 'المستخدمون والصلاحيات', icon: ShieldCheck, page: 'users' },
   { label: 'تهيئة المنشأة', icon: Building2, page: 'company/setup' },
   { label: 'التهيئة المالية', icon: BookOpen, page: 'company/financial-setup' },
+  { label: 'دليل الحسابات والفترات', icon: BookOpen, page: 'accounting/setup' },
+  { label: 'القيود اليومية', icon: FileText, page: 'accounting/journals' },
   { label: 'إدارة البيانات', icon: Settings, page: 'data-management' },
   { label: 'لوحة التحكم', icon: LayoutDashboard },
   { label: 'إدارة الموظفين', icon: Users, page: 'employees' },
@@ -49,7 +51,7 @@ export default function AppSidebar({ currentPage, onNavigate, user }) {
       </div>
 
       <nav className="space-y-2">
-        {navItems.filter(item => item.page === 'developer/settings' ? canDevelop : user?.role === 'developer' ? false : item.page === 'users' ? user?.role === 'admin' : item.page === 'data-management' ? user?.effective_permissions?.includes('manage_data') : item.page === 'company/financial-setup' ? user?.effective_permissions?.includes('view_financial_setup') : item.page === 'advances' ? advancePermission(user, 'view_advances') : item.page === 'financial-review' ? canAccessFinance(user) : true).map(({ label, icon: Icon, page }) => {
+        {navItems.filter(item => item.page === 'developer/settings' ? canDevelop : user?.role === 'developer' ? false : item.page === 'users' ? user?.role === 'admin' : item.page === 'data-management' ? user?.effective_permissions?.includes('manage_data') : item.page === 'company/financial-setup' ? user?.effective_permissions?.includes('view_financial_setup') : item.page === 'accounting/setup' ? user?.effective_permissions?.some(permission => ['view_accounting_setup', 'manage_accounting_setup', 'view_accounting_journals', 'manage_accounting_journals'].includes(permission)) : item.page === 'accounting/journals' ? user?.effective_permissions?.some(permission => ['view_accounting_journals', 'manage_accounting_journals'].includes(permission)) : item.page === 'advances' ? advancePermission(user, 'view_advances') : item.page === 'financial-review' ? canAccessFinance(user) : true).map(({ label, icon: Icon, page }) => {
           const active = page === currentPage
           return (
           <button

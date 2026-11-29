@@ -1,7 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $projectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$phpExecutable = 'C:\xampp\php\php.exe'
-if (-not (Test-Path -LiteralPath $phpExecutable -PathType Leaf)) { throw 'XAMPP PHP executable was not found.' }
+. (Join-Path $PSScriptRoot 'php-runtime.ps1')
 Set-Location -LiteralPath $projectRoot
 $logPath = Join-Path $projectRoot 'storage\logs\backup-task.log'
 try {

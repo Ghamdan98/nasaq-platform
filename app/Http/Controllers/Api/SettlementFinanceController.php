@@ -82,7 +82,7 @@ class SettlementFinanceController extends Controller
     public function pay(Request $request, HrTransaction $settlement)
     {
         $this->access($request, $settlement);
-        $data = $request->validate(['reference_number' => 'required|string|max:150', 'payment_date' => 'required|date_format:Y-m-d|before_or_equal:today', 'method' => 'required|in:bank,cash,no_cash', 'notes' => 'nullable|string|max:2000']);
+        $data = $request->validate(['reference_number' => 'required|string|max:150', 'payment_date' => 'required|date_format:Y-m-d|before_or_equal:'.now(config('app.business_timezone'))->toDateString(), 'method' => 'required|in:bank,cash,no_cash', 'notes' => 'nullable|string|max:2000']);
 
         return response()->json($this->finance->pay($settlement, $request->user(), $data));
     }

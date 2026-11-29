@@ -151,7 +151,14 @@ export default function TransactionDetailsPage({ transactionId, permissions, onB
     }
   }
 
-  useEffect(() => { refresh() }, [transactionId])
+  useEffect(() => {
+    let active = true
+    getHrTransaction(transactionId)
+      .then(result => { if (active) { setDetails(result); setError('') } })
+      .catch(requestError => { if (active) setError(requestError.message) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [transactionId])
 
   const updateItem = async (item, approvedAmount, reason) => {
     setSaving(true)

@@ -46,7 +46,7 @@ export default function CompanySetupPage() {
   const [members, setMembers] = useState([])
   const [eligibleUsers, setEligibleUsers] = useState([])
   const [selectedCompany, setSelectedCompany] = useState('')
-  const [newMember, setNewMember] = useState({ user_id: '', role: 'member' })
+  const [newMember, setNewMember] = useState({ user_id: '', role: 'member', additional_permissions: [] })
   const [confirmCompletion, setConfirmCompletion] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -169,10 +169,14 @@ export default function CompanySetupPage() {
   }
 
   const addMember = () => run(async () => {
-    await addCompanyMember({ user_id: Number(newMember.user_id), role: newMember.role })
-    setNewMember({ user_id: '', role: 'member' })
+    await addCompanyMember({
+      user_id: Number(newMember.user_id),
+      role: newMember.role,
+      additional_permissions: newMember.additional_permissions,
+    })
+    setNewMember({ user_id: '', role: 'member', additional_permissions: [] })
     await refreshMembers()
-    setMessage('أضيفت العضوية بصلاحيات دورها داخل هذه المنشأة فقط.')
+    setMessage('أضيفت العضوية بصلاحيات الدور والاختيارات الإضافية داخل هذه المنشأة فقط.')
   })
 
   const updateMember = (id, body) => run(async () => {
@@ -290,6 +294,28 @@ export default function CompanySetupPage() {
                   </select>
                 </label>
               </div>
+              <fieldset className="system-preview system-stack">
+                <legend className="font-bold">صلاحيات إضافية للدور</legend>
+                <p>صلاحيات الدور الأساسية تُمنح تلقائيًا. اختر هنا صلاحيات إضافية لهذا العضو ضمن المنشأة.</p>
+                <div className="system-grid max-h-72 overflow-y-auto">
+                  {permissions.map(permission => (
+                    <label className="system-label flex items-start gap-2" key={permission}>
+                      <input
+                        type="checkbox"
+                        checked={newMember.additional_permissions.includes(permission)}
+                        disabled={busy}
+                        onChange={event => setNewMember(previous => ({
+                          ...previous,
+                          additional_permissions: event.target.checked
+                            ? [...previous.additional_permissions, permission]
+                            : previous.additional_permissions.filter(item => item !== permission),
+                        }))}
+                      />
+                      <span dir="ltr" className="break-all">{permission}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
               <button type="button" className="system-button system-button-primary" disabled={busy || !newMember.user_id} onClick={addMember}>إضافة عضو</button>
             </section>
           )}

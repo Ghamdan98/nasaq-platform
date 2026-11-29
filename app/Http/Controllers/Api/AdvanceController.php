@@ -116,7 +116,7 @@ class AdvanceController extends Controller
     {
         CompanyScope::assert($advance, $request);
         $data = $request->validate(['type' => 'required|in:disbursement,payroll_repayment,external_repayment', 'amount' => 'exclude_if:type,disbursement|required_unless:type,disbursement|numeric|decimal:0,2|min:0.01|max:9999999999.99',
-            'transaction_date' => 'required|date_format:Y-m-d|before_or_equal:today', 'reference_number' => 'required|string|max:150', 'idempotency_key' => 'required|string|max:150', 'method' => 'required|in:bank,cash,payroll,other', 'notes' => 'nullable|string|max:2000']);
+            'transaction_date' => 'required|date_format:Y-m-d|before_or_equal:'.now(config('app.business_timezone'))->toDateString(), 'reference_number' => 'required|string|max:150', 'idempotency_key' => 'required|string|max:150', 'method' => 'required|in:bank,cash,payroll,other', 'notes' => 'nullable|string|max:2000']);
 
         return response()->json($this->ledger->movement($advance, $request->user(), $data['type'], $data), 201);
     }
@@ -125,7 +125,7 @@ class AdvanceController extends Controller
     {
         CompanyScope::assert($advance, $request);
         CompanyScope::assert($entry, $request);
-        $data = $request->validate(['transaction_date' => 'required|date_format:Y-m-d|before_or_equal:today', 'reference_number' => 'required|string|max:150', 'notes' => 'required|string|min:3|max:2000']);
+        $data = $request->validate(['transaction_date' => 'required|date_format:Y-m-d|before_or_equal:'.now(config('app.business_timezone'))->toDateString(), 'reference_number' => 'required|string|max:150', 'notes' => 'required|string|min:3|max:2000']);
 
         return response()->json($this->ledger->reverse($advance, $entry, $request->user(), $data), 201);
     }

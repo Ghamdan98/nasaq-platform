@@ -44,5 +44,6 @@ Thumbs.db
 *.pfx
 /storage/app/backups/
 /storage/framework/upload-tmp/
+/storage/framework/php-runtime/
 /frontend/test-results/
 /frontend/playwright-report/

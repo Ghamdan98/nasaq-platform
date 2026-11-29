@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Api\AccountingJournalEntryController;
+use App\Http\Controllers\Api\AccountingSetupController;
 use App\Http\Controllers\Api\AuditLogController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ContractController;
@@ -37,6 +39,26 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\EnsureUserIsActive::clas
         Route::post('/company/financial-setup/review', [\App\Http\Controllers\Api\CompanyFinancialSetupController::class, 'review']);
         Route::post('/company/financial-setup/approve', [\App\Http\Controllers\Api\CompanyFinancialSetupController::class, 'approve']);
         Route::get('/company/audit', [AuditLogController::class, 'companyIndex']);
+        Route::get('/accounting/setup', [AccountingSetupController::class, 'index']);
+        Route::post('/accounting/accounts', [AccountingSetupController::class, 'storeAccount']);
+        Route::put('/accounting/accounts/{account}', [AccountingSetupController::class, 'updateAccount']);
+        Route::post('/accounting/fiscal-years', [AccountingSetupController::class, 'storeFiscalYear']);
+        Route::put('/accounting/fiscal-years/{fiscalYear}', [AccountingSetupController::class, 'updateFiscalYear']);
+        Route::post('/accounting/fiscal-years/{fiscalYear}/periods', [AccountingSetupController::class, 'storePeriod']);
+        Route::put('/accounting/periods/{period}', [AccountingSetupController::class, 'updatePeriod']);
+        Route::middleware(RequireCompletedCompanySetup::class)->prefix('accounting/journal-entries')->group(function () {
+            Route::get('/', [AccountingJournalEntryController::class, 'index']);
+            Route::post('/', [AccountingJournalEntryController::class, 'store']);
+            Route::get('/{entryId}', [AccountingJournalEntryController::class, 'show']);
+            Route::put('/{entryId}', [AccountingJournalEntryController::class, 'update']);
+            Route::post('/{entryId}/cancel', [AccountingJournalEntryController::class, 'cancel']);
+            Route::post('/{entryId}/submit-review', [AccountingJournalEntryController::class, 'submit']);
+            Route::post('/{entryId}/return', [AccountingJournalEntryController::class, 'returnForEdits']);
+            Route::post('/{entryId}/reject', [AccountingJournalEntryController::class, 'reject']);
+            Route::post('/{entryId}/approve', [AccountingJournalEntryController::class, 'approve']);
+            Route::post('/{entryId}/post', [AccountingJournalEntryController::class, 'post']);
+            Route::post('/{entryId}/reverse', [AccountingJournalEntryController::class, 'reverse']);
+        });
         Route::get('/company/members/eligible-users', [CompanySetupController::class, 'eligibleUsers']);
         Route::get('/company/members', [CompanySetupController::class, 'members']);
         Route::post('/company/members', [CompanySetupController::class, 'addMember']);

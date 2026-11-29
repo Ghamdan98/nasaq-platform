@@ -6,6 +6,14 @@ This repository contains application source, migrations, tests and documentation
 
 For a **new local installation** (PowerShell, PHP 8.2+, Composer and a Node.js version supported by Vite):
 
+On Windows, the setup script selects a compatible PHP installation and enables bundled GD, ZIP, SQLite and Sodium extensions for this project. It preserves an existing `.env` and database. Set `NASAQ_PHP` to your PHP executable if it is not on PATH or in `C:\php84`.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/setup-local.ps1
+```
+
+Add `-Seed` for sample development accounts. For manual installation, first open PowerShell with `-ExecutionPolicy Bypass` and run `. ./scripts/php-runtime.ps1` to select the same runtime, then:
+
 ```powershell
 composer install
 Copy-Item .env.example .env
@@ -29,6 +37,8 @@ npm run dev -- --host 127.0.0.1
 ```
 
 Open `http://127.0.0.1:5173`. Developer settings accounts are created interactively using `php artisan developer:create` from the project root. See [system configuration](docs/SYSTEM_CONFIGURATION.md), [development standards](docs/DEVELOPMENT_STANDARDS.md), and [implementation report](docs/SYSTEM_CONFIGURATION_IMPLEMENTATION.md).
+
+`BUSINESS_TIMEZONE` defaults to `Asia/Riyadh` for validating financial transaction and payment dates. Stored timestamps continue to use UTC; display timezone settings do not change the financial business day.
 
 Validation: `php artisan test` from the root; `npm run build` and `npm run lint` from `frontend`. Browser integration tests require their isolated test fixtures and services; see `frontend/e2e/README.md`.
 
@@ -70,14 +80,13 @@ React is limited to input, rendering, and interaction; legal calculations remain
 Backend:
 
 ```bash
-cd c:/xampp/htdocs/Settlement
-php artisan serve --host=127.0.0.1 --port=8000
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/serve-local.ps1
 ```
 
 Frontend:
 
 ```bash
-cd c:/xampp/htdocs/Settlement/frontend
+cd frontend
 npm run dev
 ```
 

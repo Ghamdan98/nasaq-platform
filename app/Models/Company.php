@@ -46,4 +46,19 @@ class Company extends Model
     {
         return $this->hasMany(CompanyFinancialSetupVersion::class);
     }
+
+    public function accountingAccounts(): HasMany
+    {
+        return $this->hasMany(AccountingAccount::class);
+    }
+
+    public function accountingFiscalYears(): HasMany
+    {
+        return $this->hasMany(AccountingFiscalYear::class);
+    }
+
+    public function accountingJournalEntries(): HasMany
+    {
+        return $this->hasMany(AccountingJournalEntry::class);
+    }
 }

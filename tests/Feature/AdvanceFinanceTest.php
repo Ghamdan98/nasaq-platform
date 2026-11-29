@@ -84,6 +84,26 @@ class AdvanceFinanceTest extends TestCase
         $this->assertSame('0', $this->balance($id));
     }
 
+    public function test_financial_dates_use_the_business_day_across_utc_midnight(): void
+    {
+        config(['app.business_timezone' => 'Asia/Riyadh']);
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-10-22 21:30:00', 'UTC'));
+        $id = $this->advance('5000', false);
+        $this->postJson('/api/advances/'.$id.'/approve', ['approval_reference' => 'MIDNIGHT'])->assertOk();
+        $movement = ['type' => 'disbursement', 'transaction_date' => '2026-10-23', 'reference_number' => 'MIDNIGHT', 'idempotency_key' => 'MIDNIGHT', 'method' => 'bank'];
+        $this->postJson('/api/advances/'.$id.'/movements', array_merge($movement, ['transaction_date' => '2026-10-24']))->assertUnprocessable()->assertJsonValidationErrors('transaction_date');
+        $entry = $this->postJson('/api/advances/'.$id.'/movements', $movement)->assertCreated()->json('id');
+        $reversal = ['transaction_date' => '2026-10-23', 'reference_number' => 'REVERSE-MIDNIGHT', 'notes' => 'تصحيح حركة اختبار منتصف الليل'];
+        $this->postJson('/api/advances/'.$id.'/entries/'.$entry.'/reverse', $reversal)->assertCreated();
+
+        $settlement = $this->settlement(['choice' => 'none', 'reason' => 'لا توجد مديونية بعد عكس الصرف']);
+        $this->approve($settlement);
+        $this->postJson('/api/hr-transactions/'.$settlement.'/post', ['idempotency_key' => 'MIDNIGHT-POST'])->assertOk();
+        $payment = ['reference_number' => 'MIDNIGHT-PAY', 'payment_date' => '2026-10-24', 'method' => 'bank'];
+        $this->postJson('/api/hr-transactions/'.$settlement.'/pay', $payment)->assertUnprocessable()->assertJsonValidationErrors('payment_date');
+        $this->postJson('/api/hr-transactions/'.$settlement.'/pay', array_merge($payment, ['payment_date' => '2026-10-23']))->assertOk();
+    }
+
     public function test_full_5000_1500_3500_cycle_posting_once_payment_and_cancellation(): void
     {
         $advance = $this->advance();
