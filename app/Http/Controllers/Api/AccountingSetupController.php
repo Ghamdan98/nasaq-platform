@@ -5,14 +5,18 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\AccountingAccount;
 use App\Models\AccountingFiscalYear;
+use App\Models\AccountingJournalEntry;
+use App\Models\AccountingJournalEntryLine;
 use App\Models\AccountingPeriod;
 use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\CompanyMembership;
+use App\Services\Accounting\CommercialChartOfAccountsTemplate;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use LogicException;
 
 class AccountingSetupController extends Controller
 {
@@ -78,6 +82,14 @@ class AccountingSetupController extends Controller
             $company = Company::query()->lockForUpdate()->findOrFail($membership->company_id);
             $this->ensureCompanySetupComplete($company);
 
+            if (($data['parent_account_id'] ?? null) !== null) {
+                $parent = AccountingAccount::query()
+                    ->where('company_id', $company->getKey())
+                    ->lockForUpdate()
+                    ->find($data['parent_account_id']);
+                $this->assertEligibleAccountParent($parent);
+            }
+
             $account = AccountingAccount::create([
                 ...$data,
                 'company_id' => $company->getKey(),
@@ -92,6 +104,65 @@ class AccountingSetupController extends Controller
         });
 
         return response()->json(['account' => $account->load('parent:id,company_id,code,name_ar')], 201);
+    }
+
+    public function applyCommercialTemplate(Request $request, CommercialChartOfAccountsTemplate $template)
+    {
+        $membership = $this->manager($request);
+
+        $result = DB::transaction(function () use ($request, $membership, $template) {
+            $company = Company::query()->lockForUpdate()->findOrFail($membership->company_id);
+            $this->ensureCompanySetupComplete($company);
+
+            abort_if(
+                AccountingAccount::query()->where('company_id', $membership->company_id)->exists(),
+                409,
+                'لا يمكن تطبيق القالب لأن دليل الحسابات يحتوي على حسابات بالفعل.'
+            );
+
+            $accountsByCode = [];
+            $accounts = [];
+            foreach ($template->accounts() as $definition) {
+                $parentCode = $definition['parent_code'];
+                if ($parentCode !== null && ! isset($accountsByCode[$parentCode])) {
+                    throw new LogicException("Chart template parent account {$parentCode} must be defined before its child.");
+                }
+
+                $account = AccountingAccount::create([
+                    'company_id' => $membership->company_id,
+                    'code' => $definition['code'],
+                    'name_ar' => $definition['name_ar'],
+                    'name_en' => $definition['name_en'],
+                    'category' => $definition['category'],
+                    'parent_account_id' => $parentCode === null ? null : $accountsByCode[$parentCode]->getKey(),
+                    'is_group' => $definition['is_group'],
+                    'is_active' => $definition['is_active'] ?? true,
+                ]);
+                $accountsByCode[$account->code] = $account;
+                $accounts[] = $account;
+            }
+
+            $this->audit(
+                $request,
+                $membership,
+                'accounting_chart_template_applied',
+                $accounts[0],
+                null,
+                [
+                    'template' => CommercialChartOfAccountsTemplate::ID,
+                    'version' => CommercialChartOfAccountsTemplate::VERSION,
+                    'accounts_created' => count($accounts),
+                ]
+            );
+
+            return count($accounts);
+        }, 3);
+
+        return response()->json([
+            'template' => CommercialChartOfAccountsTemplate::ID,
+            'version' => CommercialChartOfAccountsTemplate::VERSION,
+            'accounts_created' => $result,
+        ], 201);
     }
 
     public function updateAccount(Request $request, int $accountId)
@@ -151,6 +222,34 @@ class AccountingSetupController extends Controller
             if (! $isGroup && $account->children()->exists()) {
                 throw ValidationException::withMessages(['is_group' => 'لا يمكن تحويل حساب تجميعي له حسابات فرعية إلى حساب قابل للترحيل.']);
             }
+
+            $parentChanged = array_key_exists('parent_account_id', $data)
+                && (($data['parent_account_id'] === null && $account->parent_account_id !== null)
+                    || ($data['parent_account_id'] !== null
+                        && (int) $data['parent_account_id'] !== (int) $account->parent_account_id));
+            $groupTypeChanged = array_key_exists('is_group', $data)
+                && (bool) $isGroup !== (bool) $account->is_group;
+            $hasPostedActivity = ($parentChanged || $groupTypeChanged)
+                && $this->hasPostedJournalLines($account);
+
+            if ($parentChanged && $hasPostedActivity) {
+                throw ValidationException::withMessages([
+                    'parent_account_id' => 'لا يمكن نقل حساب له قيود مرحلة؛ يلزم إجراء تغيير محاسبي مراجع يحفظ الأثر التاريخي.',
+                ]);
+            }
+            if ($groupTypeChanged && $hasPostedActivity) {
+                throw ValidationException::withMessages([
+                    'is_group' => 'لا يمكن تغيير طبيعة حساب له قيود مرحلة؛ يلزم إجراء تغيير محاسبي مراجع يحفظ الأثر التاريخي.',
+                ]);
+            }
+            if ($parentChanged && $parentId !== null) {
+                $parent = AccountingAccount::query()
+                    ->where('company_id', $membership->company_id)
+                    ->lockForUpdate()
+                    ->find($parentId);
+                $this->assertEligibleAccountParent($parent);
+            }
+
             if (isset($data['is_active']) && ! $data['is_active']
                 && $account->children()->where('is_active', true)->exists()) {
                 throw ValidationException::withMessages(['is_active' => 'عطّل الحسابات الفرعية الفعالة قبل تعطيل هذا الحساب.']);
@@ -164,6 +263,30 @@ class AccountingSetupController extends Controller
         });
 
         return response()->json(['account' => $account]);
+    }
+
+    private function assertEligibleAccountParent(?AccountingAccount $parent): void
+    {
+        if (! $parent || ! $parent->is_group || ! $parent->is_active) {
+            throw ValidationException::withMessages([
+                'parent_account_id' => 'يجب اختيار حساب أب تجميعي وفعال ضمن المنشأة الحالية.',
+            ]);
+        }
+
+        if ($this->hasPostedJournalLines($parent)) {
+            throw ValidationException::withMessages([
+                'parent_account_id' => 'لا يمكن اختيار حساب أب له قيود مرحلة؛ اختر حسابًا تجميعيًا بلا حركات أو استخدم إجراء تغيير مراجع.',
+            ]);
+        }
+    }
+
+    private function hasPostedJournalLines(AccountingAccount $account): bool
+    {
+        return AccountingJournalEntryLine::query()
+            ->where('company_id', $account->company_id)
+            ->where('account_id', $account->getKey())
+            ->whereHas('journalEntry', fn ($query) => $query->where('status', AccountingJournalEntry::STATUS_POSTED))
+            ->exists();
     }
 
     public function storeFiscalYear(Request $request)

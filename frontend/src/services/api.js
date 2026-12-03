@@ -24,6 +24,11 @@ export const saveCompanyFinancialSetupDraft = body => request('/company/financia
 export const reviewCompanyFinancialSetup = body => request('/company/financial-setup/review', { method: 'POST', body })
 export const approveCompanyFinancialSetup = body => request('/company/financial-setup/approve', { method: 'POST', body })
 export const accountingSetup = () => request('/accounting/setup')
+export const getAccountingTrialBalance = (fromDate, toDate) => {
+  const query = new URLSearchParams({ from_date: fromDate, to_date: toDate })
+  return request(`/accounting/reports/trial-balance?${query}`)
+}
+export const applyCommercialChartOfAccountsTemplate = () => request('/accounting/accounts/apply-commercial-template', { method: 'POST', body: {} })
 export const createAccountingAccount = body => request('/accounting/accounts', { method: 'POST', body })
 export const updateAccountingAccount = (id, body) => request(`/accounting/accounts/${id}`, { method: 'PUT', body })
 export const createAccountingFiscalYear = body => request('/accounting/fiscal-years', { method: 'POST', body })

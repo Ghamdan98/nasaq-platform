@@ -1,0 +1,129 @@
+import { useState } from 'react'
+import { getAccountingTrialBalance } from '../services/api'
+import { hasUserPermission } from '../utils/permissions'
+
+const COLUMNS = [
+  ['opening_debit', 'الافتتاحي مدين'],
+  ['opening_credit', 'الافتتاحي دائن'],
+  ['period_debit', 'حركة مدين'],
+  ['period_credit', 'حركة دائن'],
+  ['closing_debit', 'الختامي مدين'],
+  ['closing_credit', 'الختامي دائن'],
+]
+
+export default function AccountingTrialBalancePage({ user }) {
+  const canView = hasUserPermission(user, 'view_accounting_journals')
+    || hasUserPermission(user, 'manage_accounting_journals')
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
+  const [report, setReport] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const submit = async event => {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    setReport(null)
+    try {
+      setReport(await getAccountingTrialBalance(fromDate, toDate))
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!canView) {
+    return <p className="system-panel" role="alert">ليس لديك صلاحية عرض ميزان المراجعة.</p>
+  }
+
+  return (
+    <section className="system-panel space-y-5">
+      <header>
+        <h2 className="text-xl font-bold">ميزان المراجعة</h2>
+        <p className="mt-1 text-sm text-slate-600">
+          يعرض الأرصدة والحركات المسجلة في دفتر الأستاذ من القيود المرحلة فقط. المسودات والقيود غير المرحلة مستبعدة.
+        </p>
+      </header>
+
+      <form className="flex flex-wrap items-end gap-3" onSubmit={submit}>
+        <label className="grid gap-1 text-sm font-medium">
+          من تاريخ
+          <input
+            required
+            type="date"
+            value={fromDate}
+            onChange={event => setFromDate(event.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2"
+          />
+        </label>
+        <label className="grid gap-1 text-sm font-medium">
+          إلى تاريخ
+          <input
+            required
+            type="date"
+            value={toDate}
+            onChange={event => setToDate(event.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2"
+          />
+        </label>
+        <button
+          type="submit"
+          disabled={busy}
+          className="rounded-lg bg-blue-700 px-4 py-2 font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {busy ? 'جارٍ إعداد التقرير…' : 'عرض التقرير'}
+        </button>
+      </form>
+
+      {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert">{error}</p>}
+
+      {report && (
+        <div className="space-y-3">
+          <div className={`rounded-lg p-3 text-sm font-semibold ${report.totals.is_balanced ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`} role="status">
+            {report.totals.is_balanced
+              ? 'إجمالي الأرصدة الختامية متوازن.'
+              : 'الأرصدة الختامية غير متوازنة؛ راجع القيود المرحلة ومصدر الأرصدة.'}
+            <span className="mr-2 font-normal">{report.from_date} — {report.to_date}</span>
+          </div>
+          <div className="overflow-x-auto rounded-lg border border-slate-200">
+            <table className="min-w-[900px] w-full border-collapse text-sm">
+              <caption className="sr-only">ميزان المراجعة للفترة المحددة</caption>
+              <thead className="bg-slate-100 text-right">
+                <tr>
+                  <th scope="col" className="p-3">الحساب</th>
+                  {COLUMNS.map(([, label]) => <th key={label} scope="col" className="whitespace-nowrap p-3 text-left">{label}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {report.accounts.map(account => (
+                  <tr key={account.id} className={`border-t border-slate-200 ${account.is_group ? 'bg-slate-50 font-semibold' : ''}`}>
+                    <th scope="row" className="p-3 text-right">
+                      <div className="flex min-w-0 items-center gap-2" style={{ paddingInlineStart: `${account.level * 18}px` }}>
+                        <span className="shrink-0 font-mono text-xs text-slate-500">{account.code}</span>
+                        <span className="min-w-0 break-words">{account.name_ar}</span>
+                        {!account.is_active && <span className="shrink-0 text-xs font-normal text-amber-700">غير نشط</span>}
+                      </div>
+                    </th>
+                    {COLUMNS.map(([key]) => (
+                      <td key={key} className="whitespace-nowrap p-3 text-left tabular-nums">{account[key]}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="border-t-2 border-slate-400 bg-slate-100 font-bold">
+                <tr>
+                  <th scope="row" className="p-3 text-right">الإجمالي</th>
+                  {COLUMNS.map(([key]) => (
+                    <td key={key} className="whitespace-nowrap p-3 text-left tabular-nums">{report.totals[key]}</td>
+                  ))}
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
