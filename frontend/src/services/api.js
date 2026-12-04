@@ -28,6 +28,12 @@ export const getAccountingTrialBalance = (fromDate, toDate) => {
   const query = new URLSearchParams({ from_date: fromDate, to_date: toDate })
   return request(`/accounting/reports/trial-balance?${query}`)
 }
+export const getAccountingGeneralLedger = (filters) => {
+  const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== '' && value != null))
+  return request(`/accounting/reports/general-ledger?${query}`)
+}
+export const getAccountingOpeningBalances = () => request('/accounting/opening-balances')
+export const createAccountingOpeningBalance = body => request('/accounting/opening-balances', { method: 'POST', body })
 export const applyCommercialChartOfAccountsTemplate = () => request('/accounting/accounts/apply-commercial-template', { method: 'POST', body: {} })
 export const createAccountingAccount = body => request('/accounting/accounts', { method: 'POST', body })
 export const updateAccountingAccount = (id, body) => request(`/accounting/accounts/${id}`, { method: 'PUT', body })

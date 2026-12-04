@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AccountingJournalEntryController;
+use App\Http\Controllers\Api\AccountingOpeningBalanceController;
 use App\Http\Controllers\Api\AccountingReportController;
 use App\Http\Controllers\Api\AccountingSetupController;
 use App\Http\Controllers\Api\AuditLogController;
@@ -41,6 +42,10 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\EnsureUserIsActive::clas
         Route::post('/company/financial-setup/approve', [\App\Http\Controllers\Api\CompanyFinancialSetupController::class, 'approve']);
         Route::get('/company/audit', [AuditLogController::class, 'companyIndex']);
         Route::get('/accounting/setup', [AccountingSetupController::class, 'index']);
+        Route::middleware(RequireCompletedCompanySetup::class)->group(function () {
+            Route::get('/accounting/opening-balances', [AccountingOpeningBalanceController::class, 'index']);
+            Route::post('/accounting/opening-balances', [AccountingOpeningBalanceController::class, 'store']);
+        });
         Route::post('/accounting/accounts/apply-commercial-template', [AccountingSetupController::class, 'applyCommercialTemplate']);
         Route::post('/accounting/accounts', [AccountingSetupController::class, 'storeAccount']);
         Route::put('/accounting/accounts/{account}', [AccountingSetupController::class, 'updateAccount']);
@@ -64,6 +69,10 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\EnsureUserIsActive::clas
         Route::middleware(RequireCompletedCompanySetup::class)->get(
             '/accounting/reports/trial-balance',
             [AccountingReportController::class, 'trialBalance']
+        );
+        Route::middleware(RequireCompletedCompanySetup::class)->get(
+            '/accounting/reports/general-ledger',
+            [AccountingReportController::class, 'generalLedger']
         );
         Route::get('/company/members/eligible-users', [CompanySetupController::class, 'eligibleUsers']);
         Route::get('/company/members', [CompanySetupController::class, 'members']);

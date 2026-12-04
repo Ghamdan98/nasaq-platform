@@ -43,6 +43,8 @@ class AccountingJournalEntry extends Model
         'posted_reversal_of_id',
         'reversal_reason',
         'reversal_request_key',
+        'source_type',
+        'source_id',
         'created_by',
         'updated_by',
     ];

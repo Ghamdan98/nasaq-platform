@@ -86,7 +86,7 @@ function operationKey() {
   return window.crypto.randomUUID()
 }
 
-export default function AccountingJournalsPage({ user }) {
+export default function AccountingJournalsPage({ user, initialEntryId = null }) {
   const canManage = hasUserPermission(user, 'manage_accounting_journals')
   const canSubmit = hasUserPermission(user, 'submit_accounting_journals')
   const canReview = hasUserPermission(user, 'review_accounting_journals')
@@ -179,6 +179,30 @@ export default function AccountingJournalsPage({ user }) {
     setDecisionReason('')
     setReversalForm(null)
   })
+
+  useEffect(() => {
+    if (!initialEntryId) return undefined
+    let active = true
+    setBusy(true)
+    setError('')
+    getAccountingJournalDraft(initialEntryId)
+      .then(response => {
+        if (!active) return
+        setDetail(response.entry)
+        setForm(null)
+        setEditingId(null)
+        setDecision(null)
+        setDecisionReason('')
+        setReversalForm(null)
+      })
+      .catch(requestError => {
+        if (active) setError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setBusy(false)
+      })
+    return () => { active = false }
+  }, [initialEntryId])
 
   const editDetail = () => {
     if (!detail || !['draft', 'returned'].includes(detail.status) || !detail.period.is_open) return

@@ -11,7 +11,7 @@ const COLUMNS = [
   ['closing_credit', 'الختامي دائن'],
 ]
 
-export default function AccountingTrialBalancePage({ user }) {
+export default function AccountingTrialBalancePage({ user, onNavigate }) {
   const canView = hasUserPermission(user, 'view_accounting_journals')
     || hasUserPermission(user, 'manage_accounting_journals')
   const [fromDate, setFromDate] = useState('')
@@ -105,6 +105,15 @@ export default function AccountingTrialBalancePage({ user }) {
                         <span className="min-w-0 break-words">{account.name_ar}</span>
                         {!account.is_active && <span className="shrink-0 text-xs font-normal text-amber-700">غير نشط</span>}
                       </div>
+                      {!account.is_group && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigate?.(`/accounting/reports/general-ledger?${new URLSearchParams({ account_id: String(account.id), from_date: report.from_date, to_date: report.to_date })}`)}
+                          className="mt-1 text-xs font-semibold text-blue-700 underline-offset-2 hover:underline"
+                        >
+                          عرض دفتر الحساب
+                        </button>
+                      )}
                     </th>
                     {COLUMNS.map(([key]) => (
                       <td key={key} className="whitespace-nowrap p-3 text-left tabular-nums">{account[key]}</td>

@@ -32,7 +32,9 @@ function getNavigationModules(user) {
       items: [
         { label: 'دليل الحسابات والفترات', page: 'accounting/setup', visible: isApplicationUser && hasAnyPermission(ACCOUNTING_PERMISSIONS) },
         { label: 'القيود اليومية', page: 'accounting/journals', visible: isApplicationUser && hasAnyPermission(JOURNAL_PERMISSIONS) },
+        { label: 'الأرصدة الافتتاحية', page: 'accounting/opening-balances', visible: isApplicationUser && hasAnyPermission(JOURNAL_PERMISSIONS) },
         { label: 'ميزان المراجعة', page: 'accounting/reports/trial-balance', visible: isApplicationUser && hasAnyPermission(JOURNAL_PERMISSIONS) },
+        { label: 'دفتر الأستاذ العام', page: 'accounting/reports/general-ledger', visible: isApplicationUser && hasAnyPermission(JOURNAL_PERMISSIONS) },
       ],
     },
     {
