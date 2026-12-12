@@ -45,6 +45,7 @@ export const listAccountingJournalDrafts = (page = 1) => request(`/accounting/jo
 export const getAccountingJournalDraft = id => request(`/accounting/journal-entries/${id}`)
 export const createAccountingJournalDraft = body => request('/accounting/journal-entries', { method: 'POST', body })
 export const updateAccountingJournalDraft = (id, body) => request(`/accounting/journal-entries/${id}`, { method: 'PUT', body })
+export const deleteAccountingJournalDraft = id => request(`/accounting/journal-entries/${id}`, { method: 'DELETE' })
 export const cancelAccountingJournalDraft = id => request(`/accounting/journal-entries/${id}/cancel`, { method: 'POST', body: {} })
 export const submitAccountingJournal = id => request(`/accounting/journal-entries/${id}/submit-review`, { method: 'POST', body: {} })
 export const returnAccountingJournal = (id, body) => request(`/accounting/journal-entries/${id}/return`, { method: 'POST', body })

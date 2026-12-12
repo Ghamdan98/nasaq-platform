@@ -58,6 +58,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\EnsureUserIsActive::clas
             Route::post('/', [AccountingJournalEntryController::class, 'store']);
             Route::get('/{entryId}', [AccountingJournalEntryController::class, 'show']);
             Route::put('/{entryId}', [AccountingJournalEntryController::class, 'update']);
+            Route::delete('/{entryId}', [AccountingJournalEntryController::class, 'destroy']);
             Route::post('/{entryId}/cancel', [AccountingJournalEntryController::class, 'cancel']);
             Route::post('/{entryId}/submit-review', [AccountingJournalEntryController::class, 'submit']);
             Route::post('/{entryId}/return', [AccountingJournalEntryController::class, 'returnForEdits']);

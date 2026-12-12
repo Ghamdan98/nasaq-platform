@@ -4,6 +4,7 @@ import {
   cancelAccountingJournalDraft,
   approveAccountingJournal,
   createAccountingJournalDraft,
+  deleteAccountingJournalDraft,
   getAccountingJournalDraft,
   listAccountingJournalDrafts,
   postAccountingJournal,
@@ -277,6 +278,16 @@ export default function AccountingJournalsPage({ user, initialEntryId = null }) 
       setDetail(response.entry)
       await refresh()
       setMessage('تم إلغاء المسودة مع الاحتفاظ بسجلها.')
+    })
+  }
+
+  const deleteDraft = () => {
+    if (!detail || !window.confirm('سيتم حذف المسودة وبنودها نهائيًا من القيود، مع الاحتفاظ بسجل التدقيق. لا يمكن التراجع عن هذا الإجراء. هل تريد المتابعة؟')) return
+    run(async () => {
+      await deleteAccountingJournalDraft(detail.id)
+      setDetail(null)
+      await refresh()
+      setMessage('تم حذف المسودة نهائيًا مع الاحتفاظ بسجل التدقيق.')
     })
   }
 
@@ -591,6 +602,7 @@ export default function AccountingJournalsPage({ user, initialEntryId = null }) 
             <div className="system-actions">
               {canManage && ['draft', 'returned'].includes(detail.status) && detail.period.is_open && <button className="system-button system-button-primary" type="button" disabled={busy} onClick={editDetail}>تعديل القيد المعاد</button>}
               {canManage && ['draft', 'returned'].includes(detail.status) && <button className="system-button" type="button" disabled={busy} onClick={cancelDraft}>إلغاء القيد</button>}
+              {canManage && detail.status === 'draft' && <button className="system-button" type="button" disabled={busy} onClick={deleteDraft}>حذف المسودة نهائيًا</button>}
               {canSubmit && ['draft', 'returned'].includes(detail.status) && <button className="system-button system-button-primary" type="button" disabled={busy} onClick={submitForReview}>إرسال للمراجعة</button>}
               {canReview && detail.status === 'pending_review' && <>
                 <button className="system-button system-button-primary" type="button" disabled={busy} onClick={approveEntry}>اعتماد القيد</button>

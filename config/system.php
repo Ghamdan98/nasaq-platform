@@ -4,7 +4,7 @@ $settings = [];
 $add = function (string $key, string $label, mixed $default, array $rules, array $options = []) use (&$settings) {
     $settings[$key] = ['label' => $label, 'group' => explode('.', $key)[0], 'default' => $default, 'rules' => $rules, 'type' => is_bool($default) ? 'boolean' : (is_int($default) ? 'integer' : 'string'), 'public' => true, 'editable' => true, 'options' => $options];
 };
-foreach (['name_ar' => ['اسم النظام بالعربية', 'نظام المخالصات'], 'name_en' => ['اسم النظام بالإنجليزية', 'GHAMDAN SYS'], 'short_name' => ['الاسم المختصر', 'HR'], 'description' => ['وصف النظام', 'إدارة المخالصات والموظفين والسلف'], 'owner' => ['الشركة المالكة', ''], 'footer' => ['نص التذييل', ''], 'copyright' => ['حقوق النشر', 'جميع الحقوق محفوظة']] as $key => [$label, $default]) {
+foreach (['name_ar' => ['اسم النظام بالعربية', 'نظام محاسبي'], 'name_en' => ['اسم النظام بالإنجليزية', 'Accounting System'], 'short_name' => ['الاسم المختصر', 'HR'], 'description' => ['وصف النظام', 'إدارة المخالصات والموظفين والسلف'], 'owner' => ['الشركة المالكة', ''], 'footer' => ['نص التذييل', ''], 'copyright' => ['حقوق النشر', 'جميع الحقوق محفوظة']] as $key => [$label, $default]) {
     $add('branding.'.$key, $label, $default, ['nullable', 'string', 'max:250']);
 }
 $add('branding.website', 'الموقع الرسمي', '', ['nullable', 'url:http,https', 'max:500']);

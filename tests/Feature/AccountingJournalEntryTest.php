@@ -185,6 +185,46 @@ class AccountingJournalEntryTest extends TestCase
         $this->putJson('/api/accounting/journal-entries/'.$entry['id'], $payload)->assertStatus(409);
     }
 
+    public function test_draft_can_be_deleted_with_audit_and_entries_in_other_states_are_protected(): void
+    {
+        $fixture = $this->accountingFixture();
+        $entry = $this->postJson(
+            '/api/accounting/journal-entries',
+            $this->draftPayload($fixture)
+        )->assertCreated()->json('entry');
+
+        $this->deleteJson('/api/accounting/journal-entries/'.$entry['id'])
+            ->assertOk()
+            ->assertJsonPath('deleted', true);
+
+        $this->assertDatabaseMissing('accounting_journal_entries', ['id' => $entry['id']]);
+        $this->assertDatabaseMissing('accounting_journal_entry_lines', ['journal_entry_id' => $entry['id']]);
+        $this->assertDatabaseMissing('accounting_journal_entry_status_history', ['journal_entry_id' => $entry['id']]);
+        $deletedAudit = AuditLog::query()
+            ->where('entity_uuid', $entry['id'])
+            ->where('action', 'accounting_journal_draft_deleted')
+            ->firstOrFail();
+        $this->assertSame('draft', $deletedAudit->old_values_json['status']);
+        $this->assertNotEmpty($deletedAudit->old_values_json['lines']);
+        $this->deleteJson('/api/accounting/journal-entries/'.$entry['id'])
+            ->assertOk()
+            ->assertJsonPath('deleted', true);
+        $this->assertSame(1, AuditLog::query()
+            ->where('entity_uuid', $entry['id'])
+            ->where('action', 'accounting_journal_draft_deleted')
+            ->count());
+
+        $protectedEntry = $this->postJson(
+            '/api/accounting/journal-entries',
+            $this->draftPayload($fixture)
+        )->assertCreated()->json('entry');
+        AccountingJournalEntry::query()->whereKey($protectedEntry['id'])->update(['status' => 'posted']);
+
+        $this->deleteJson('/api/accounting/journal-entries/'.$protectedEntry['id'])
+            ->assertStatus(409);
+        $this->assertDatabaseHas('accounting_journal_entries', ['id' => $protectedEntry['id']]);
+    }
+
     public function test_invalid_amounts_and_nonpostable_accounts_are_rejected(): void
     {
         $fixture = $this->accountingFixture();

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\AccountingJournalEntry;
 use App\Models\AccountingJournalEntryLine;
+use App\Models\AccountingLedgerLine;
 use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\CompanyMembership;
@@ -202,6 +203,51 @@ class AccountingJournalEntryController extends Controller
         });
 
         return response()->json(['entry' => $this->details($entry)]);
+    }
+
+    public function destroy(Request $request, string $entryId)
+    {
+        $membership = $this->manager($request);
+
+        DB::transaction(function () use ($request, $membership, $entryId): void {
+            $company = Company::query()->lockForUpdate()->findOrFail($membership->company_id);
+            $this->ensureCompanySetupComplete($company);
+            $entry = AccountingJournalEntry::query()
+                ->where('company_id', $membership->company_id)
+                ->lockForUpdate()
+                ->first();
+            if (! $entry) {
+                return;
+            }
+            abort_unless(
+                $entry->status === AccountingJournalEntry::STATUS_DRAFT,
+                409,
+                'يمكن حذف المسودة فقط؛ القيود التي دخلت سير المراجعة لا تُحذف.'
+            );
+            abort_if(
+                DB::table('accounting_opening_balance_batches')
+                    ->where('company_id', $membership->company_id)
+                    ->where('journal_entry_id', $entry->id)
+                    ->exists(),
+                409,
+                'لا يمكن حذف قيد مرتبط بدفعة أرصدة افتتاحية.'
+            );
+            abort_if(
+                AccountingLedgerLine::query()->where('journal_entry_id', $entry->id)->exists()
+                    || AccountingJournalEntry::query()->where('reversal_of_id', $entry->id)->exists()
+                    || AccountingJournalEntry::query()->where('posted_reversal_of_id', $entry->id)->exists(),
+                409,
+                'لا يمكن حذف قيد مرتبط بدفتر الأستاذ أو بقيود أخرى.'
+            );
+
+            $oldValues = $this->details($this->loadEntry($entry));
+            $this->audit($request, $membership, 'accounting_journal_draft_deleted', $entry, $oldValues, []);
+            $entry->statusHistory()->delete();
+            $entry->lines()->delete();
+            $entry->delete();
+        });
+
+        return response()->json(['deleted' => true]);
     }
 
     public function submit(Request $request, string $entryId)
