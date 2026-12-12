@@ -27,3 +27,7 @@ export function todayForInput() {
   const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{calendar:'gregory',timeZone:getSystemSetting('display.timezone'),year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).filter(part=>['year','month','day'].includes(part.type)).map(part=>[part.type,part.value]))
   return `${parts.year}-${parts.month}-${parts.day}`
 }
+
+export function currentYearStartForInput() {
+  return `${todayForInput().slice(0, 4)}-01-01`
+}

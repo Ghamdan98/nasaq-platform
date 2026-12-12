@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { accountingSetup, getAccountingGeneralLedger } from '../services/api'
+import { accountingSetup, downloadAccountingGeneralLedger, getAccountingGeneralLedger } from '../services/api'
 import { hasUserPermission } from '../utils/permissions'
+import { currentYearStartForInput, todayForInput } from '../utils/dates'
+import { saveDownload } from '../utils/employees'
+import AccountingReportHeader from '../components/accounting/AccountingReportHeader'
 
 const AMOUNT_COLUMNS = [
   ['debit', 'مدين'],
@@ -13,8 +16,8 @@ function initialFilters(initialQuery = '') {
   const query = new URLSearchParams(initialQuery)
   return {
     account_id: query.get('account_id') || '',
-    from_date: query.get('from_date') || '',
-    to_date: query.get('to_date') || '',
+    from_date: query.get('from_date') || currentYearStartForInput(),
+    to_date: query.get('to_date') || todayForInput(),
   }
 }
 
@@ -27,6 +30,7 @@ export default function AccountingGeneralLedgerPage({ user, initialQuery = '', o
   const [page, setPage] = useState(1)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
 
   const accountOptions = useMemo(
     () => accounts.filter(account => !account.is_group).sort((left, right) => left.code.localeCompare(right.code)),
@@ -49,6 +53,7 @@ export default function AccountingGeneralLedgerPage({ user, initialQuery = '', o
     event?.preventDefault()
     setBusy(true)
     setError('')
+    setMessage('')
     try {
       const result = await getAccountingGeneralLedger({ ...filters, page: requestedPage })
       setReport(result)
@@ -84,7 +89,7 @@ export default function AccountingGeneralLedgerPage({ user, initialQuery = '', o
           <select
             required
             value={filters.account_id}
-            onChange={event => setFilters(previous => ({ ...previous, account_id: event.target.value }))}
+            onChange={event => { setFilters(previous => ({ ...previous, account_id: event.target.value })); setReport(null); setMessage('') }}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2"
           >
             <option value="">اختر الحساب</option>
@@ -97,11 +102,11 @@ export default function AccountingGeneralLedgerPage({ user, initialQuery = '', o
         </label>
         <label className="grid gap-1 text-sm font-medium">
           من تاريخ
-          <input required type="date" value={filters.from_date} onChange={event => setFilters(previous => ({ ...previous, from_date: event.target.value }))} className="rounded-lg border border-slate-300 px-3 py-2" />
+          <input required type="date" value={filters.from_date} onChange={event => { setFilters(previous => ({ ...previous, from_date: event.target.value })); setReport(null); setMessage('') }} className="rounded-lg border border-slate-300 px-3 py-2" />
         </label>
         <label className="grid gap-1 text-sm font-medium">
           إلى تاريخ
-          <input required type="date" value={filters.to_date} onChange={event => setFilters(previous => ({ ...previous, to_date: event.target.value }))} className="rounded-lg border border-slate-300 px-3 py-2" />
+          <input required type="date" value={filters.to_date} onChange={event => { setFilters(previous => ({ ...previous, to_date: event.target.value })); setReport(null); setMessage('') }} className="rounded-lg border border-slate-300 px-3 py-2" />
         </label>
         <button type="submit" disabled={busy} className="rounded-lg bg-blue-700 px-4 py-2 font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60">
           {busy ? 'جارٍ إعداد التقرير…' : 'عرض دفتر الأستاذ'}
@@ -109,9 +114,39 @@ export default function AccountingGeneralLedgerPage({ user, initialQuery = '', o
       </form>
 
       {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert">{error}</p>}
+      {message && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800" role="status">{message}</p>}
 
       {report && (
-        <div className="space-y-4">
+        <div className="accounting-report space-y-4">
+          <AccountingReportHeader
+            header={report.header}
+            title="دفتر الأستاذ العام"
+            period={{
+              'الحساب': `${report.account.code} — ${report.account.name_ar}`,
+              'من تاريخ': report.from_date,
+              'إلى تاريخ': report.to_date,
+            }}
+          />
+          <div className="accounting-report-actions no-print flex flex-wrap gap-2">
+            <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold" onClick={() => window.print()}>طباعة التقرير</button>
+            {['xlsx', 'pdf'].map(format => (
+              <button
+                key={format}
+                type="button"
+                disabled={busy}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold"
+                onClick={async () => {
+                  setBusy(true); setError(''); setMessage('')
+                  try {
+                    saveDownload(await downloadAccountingGeneralLedger({ ...filters, page: page }, format))
+                    setMessage(format === 'xlsx' ? 'تم تنزيل تقرير Excel بنجاح.' : 'تم تنزيل تقرير PDF بنجاح.')
+                  } catch (requestError) { setError(requestError.message) } finally { setBusy(false) }
+                }}
+              >
+                {format === 'xlsx' ? 'تصدير Excel' : 'تصدير PDF'}
+              </button>
+            ))}
+          </div>
           <div className="rounded-lg bg-slate-50 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>

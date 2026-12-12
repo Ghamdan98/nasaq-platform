@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AccountingChartImportController;
 use App\Http\Controllers\Api\AccountingJournalEntryController;
 use App\Http\Controllers\Api\AccountingOpeningBalanceController;
 use App\Http\Controllers\Api\AccountingReportController;
@@ -47,6 +48,9 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\EnsureUserIsActive::clas
             Route::post('/accounting/opening-balances', [AccountingOpeningBalanceController::class, 'store']);
         });
         Route::post('/accounting/accounts/apply-commercial-template', [AccountingSetupController::class, 'applyCommercialTemplate']);
+        Route::get('/accounting/accounts/import/template', [AccountingChartImportController::class, 'template']);
+        Route::post('/accounting/accounts/import/preview', [AccountingChartImportController::class, 'preview']);
+        Route::post('/accounting/accounts/import/apply', [AccountingChartImportController::class, 'apply']);
         Route::post('/accounting/accounts', [AccountingSetupController::class, 'storeAccount']);
         Route::put('/accounting/accounts/{account}', [AccountingSetupController::class, 'updateAccount']);
         Route::post('/accounting/fiscal-years', [AccountingSetupController::class, 'storeFiscalYear']);
@@ -57,6 +61,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\EnsureUserIsActive::clas
             Route::get('/', [AccountingJournalEntryController::class, 'index']);
             Route::post('/', [AccountingJournalEntryController::class, 'store']);
             Route::get('/{entryId}', [AccountingJournalEntryController::class, 'show']);
+            Route::get('/{entryId}/export/pdf', [AccountingJournalEntryController::class, 'exportPdf']);
             Route::put('/{entryId}', [AccountingJournalEntryController::class, 'update']);
             Route::delete('/{entryId}', [AccountingJournalEntryController::class, 'destroy']);
             Route::post('/{entryId}/cancel', [AccountingJournalEntryController::class, 'cancel']);
@@ -74,6 +79,30 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\EnsureUserIsActive::clas
         Route::middleware(RequireCompletedCompanySetup::class)->get(
             '/accounting/reports/general-ledger',
             [AccountingReportController::class, 'generalLedger']
+        );
+        Route::middleware(RequireCompletedCompanySetup::class)->get(
+            '/accounting/reports/financial-position',
+            [AccountingReportController::class, 'financialPosition']
+        );
+        Route::middleware(RequireCompletedCompanySetup::class)->get(
+            '/accounting/reports/income-statement',
+            [AccountingReportController::class, 'incomeStatement']
+        );
+        Route::middleware(RequireCompletedCompanySetup::class)->get(
+            '/accounting/reports/trial-balance/export/{format}',
+            [AccountingReportController::class, 'exportTrialBalance']
+        );
+        Route::middleware(RequireCompletedCompanySetup::class)->get(
+            '/accounting/reports/general-ledger/export/{format}',
+            [AccountingReportController::class, 'exportGeneralLedger']
+        );
+        Route::middleware(RequireCompletedCompanySetup::class)->get(
+            '/accounting/reports/financial-position/export/{format}',
+            [AccountingReportController::class, 'exportFinancialPosition']
+        );
+        Route::middleware(RequireCompletedCompanySetup::class)->get(
+            '/accounting/reports/income-statement/export/{format}',
+            [AccountingReportController::class, 'exportIncomeStatement']
         );
         Route::get('/company/members/eligible-users', [CompanySetupController::class, 'eligibleUsers']);
         Route::get('/company/members', [CompanySetupController::class, 'members']);

@@ -627,6 +627,31 @@ class AccountingJournalEntryTest extends TestCase
         ]);
     }
 
+    public function test_journal_pdf_export_is_company_scoped_and_has_pdf_signature(): void
+    {
+        $fixture = $this->accountingFixture();
+        $entry = $this->postJson('/api/accounting/journal-entries', $this->draftPayload($fixture, '1000.00', '1000.00'))
+            ->assertCreated()
+            ->json('entry');
+
+        $pdf = $this->get('/api/accounting/journal-entries/'.$entry['id'].'/export/pdf')
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF', $pdf->getContent());
+
+        $other = User::factory()->create(['role' => 'hr', 'status' => 'active']);
+        \App\Models\CompanyMembership::create([
+            'company_id' => $fixture['company']->id,
+            'user_id' => $other->id,
+            'role' => 'member',
+            'permissions_json' => [],
+            'status' => 'active',
+        ]);
+        $this->actingAs($other, 'sanctum');
+        $this->get('/api/accounting/journal-entries/'.$entry['id'].'/export/pdf')
+            ->assertForbidden();
+    }
+
     private function accountingFixture(): array
     {
         $company = $this->testCompany();

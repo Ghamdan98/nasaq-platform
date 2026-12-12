@@ -126,6 +126,10 @@ select {
   display: none;
 }
 
+.journal-print-document {
+  display: none;
+}
+
 @media print {
   @page {
     size: A4 portrait;
@@ -162,6 +166,151 @@ select {
     box-shadow: none !important;
     color: #111827 !important;
     background: #fff !important;
+  }
+
+  .accounting-report,
+  .journal-print-modal {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+  }
+
+  .journal-print-modal {
+    position: static !important;
+    overflow: visible !important;
+  }
+
+  .journal-screen-details {
+    display: none !important;
+  }
+
+  .journal-print-document {
+    display: block !important;
+    direction: rtl;
+    color: #172033;
+    font-family: Tahoma, Arial, sans-serif;
+    font-size: 9pt;
+    line-height: 1.45;
+  }
+
+  .journal-print-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    border-bottom: 2px solid #2563eb;
+    padding-bottom: 4mm;
+    margin-bottom: 5mm;
+  }
+
+  .journal-print-company {
+    color: #173e75;
+    font-size: 13pt;
+    font-weight: bold;
+  }
+
+  .journal-print-muted {
+    color: #64748b;
+    font-size: 8pt;
+  }
+
+  .journal-print-logo {
+    height: 16mm;
+    width: auto;
+    object-fit: contain;
+  }
+
+  .journal-print-title {
+    color: #173e75;
+    font-size: 17pt;
+    margin: 3mm 0;
+  }
+
+  .journal-print-info,
+  .journal-print-lines {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .journal-print-info th,
+  .journal-print-info td,
+  .journal-print-lines th,
+  .journal-print-lines td {
+    border: 1px solid #cbd5e1;
+    padding: 2mm;
+    vertical-align: top;
+  }
+
+  .journal-print-info th {
+    width: 18%;
+    background: #f8fafc;
+  }
+
+  .journal-print-lines th {
+    background: #eaf1fb;
+    color: #173e75;
+  }
+
+  .journal-print-lines tfoot td {
+    background: #dbeafe;
+    font-weight: bold;
+  }
+
+  .journal-print-lines td[dir='ltr'],
+  .journal-print-lines tfoot td[dir='ltr'] {
+    direction: ltr;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .journal-print-status {
+    display: inline-block;
+    padding: 1.5mm 3mm;
+    border: 1px solid #cbd5e1;
+    background: #f1f5f9;
+    font-weight: bold;
+  }
+
+  .journal-print-status.balanced {
+    border-color: #86efac;
+    background: #f0fdf4;
+    color: #166534;
+  }
+
+  .journal-print-status.unbalanced {
+    border-color: #f59e0b;
+    background: #fffbeb;
+    color: #92400e;
+  }
+
+  .journal-print-footer {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    border-top: 1px solid #cbd5e1;
+    color: #64748b;
+    font-size: 8pt;
+    padding-top: 2mm;
+  }
+
+  .accounting-report table,
+  .journal-print-modal table {
+    break-inside: auto;
+  }
+
+  .accounting-report thead,
+  .journal-print-modal thead {
+    display: table-header-group;
+  }
+
+  .accounting-report tr,
+  .journal-print-modal tr {
+    break-inside: avoid;
   }
 
   .print-section-title {
