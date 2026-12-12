@@ -104,6 +104,121 @@ class AccountingReportTest extends TestCase
             ->assertJsonValidationErrors('from_date');
     }
 
+    public function test_financial_position_uses_posted_ledger_and_is_company_scoped(): void
+    {
+        $company = $this->testCompany();
+        $assets = $this->account($company->id, '1000', 'الأصول', true);
+        $cash = $this->account($company->id, '1010', 'النقدية', false, $assets->id);
+        $equity = $this->account($company->id, '3000', 'حقوق الملكية', true);
+        $capital = $this->account($company->id, '3100', 'رأس المال', false, $equity->id);
+        $year = AccountingFiscalYear::create([
+            'company_id' => $company->id,
+            'name' => 'السنة المالية',
+            'starts_on' => '2026-01-01',
+            'ends_on' => '2026-12-31',
+        ]);
+        $period = AccountingPeriod::create([
+            'company_id' => $company->id,
+            'fiscal_year_id' => $year->id,
+            'name' => 'الفترة السنوية',
+            'starts_on' => '2026-01-01',
+            'ends_on' => '2026-12-31',
+        ]);
+        $this->entryWithLedger($company->id, $period->id, '2026-02-10', 1, $cash, $capital, 100000);
+
+        $otherCompany = Company::create(['legal_name' => 'منشأة أخرى', 'setup_status' => 'completed']);
+        $otherCash = $this->account($otherCompany->id, '1010', 'نقدية أخرى', false);
+        $otherCapital = $this->account($otherCompany->id, '3100', 'رأس مال آخر', false);
+        $otherYear = AccountingFiscalYear::create([
+            'company_id' => $otherCompany->id,
+            'name' => 'سنة أخرى',
+            'starts_on' => '2026-01-01',
+            'ends_on' => '2026-12-31',
+        ]);
+        $otherPeriod = AccountingPeriod::create([
+            'company_id' => $otherCompany->id,
+            'fiscal_year_id' => $otherYear->id,
+            'name' => 'فترة أخرى',
+            'starts_on' => '2026-01-01',
+            'ends_on' => '2026-12-31',
+        ]);
+        $this->entryWithLedger($otherCompany->id, $otherPeriod->id, '2026-02-10', 1, $otherCash, $otherCapital, 500000);
+
+        $this->getJson('/api/accounting/reports/financial-position?as_of_date=2026-02-28')
+            ->assertOk()
+            ->assertJsonPath('totals.assets', '1000.00')
+            ->assertJsonPath('totals.liabilities', '0.00')
+            ->assertJsonPath('totals.equity', '1000.00')
+            ->assertJsonPath('totals.liabilities_and_equity', '1000.00')
+            ->assertJsonPath('totals.is_balanced', true);
+    }
+
+    public function test_income_statement_uses_period_posted_movements_and_excludes_drafts(): void
+    {
+        $company = $this->testCompany();
+        $cash = $this->account($company->id, '1010', 'النقدية', false);
+        $sales = $this->account($company->id, '4101', 'مبيعات محلية', false);
+        $sales->category = 'revenue';
+        $sales->save();
+        $rent = $this->account($company->id, '6201', 'الإيجارات', false);
+        $rent->category = 'expense';
+        $rent->save();
+        $year = AccountingFiscalYear::create([
+            'company_id' => $company->id,
+            'name' => 'السنة المالية',
+            'starts_on' => '2026-01-01',
+            'ends_on' => '2026-12-31',
+        ]);
+        $period = AccountingPeriod::create([
+            'company_id' => $company->id,
+            'fiscal_year_id' => $year->id,
+            'name' => 'الفترة السنوية',
+            'starts_on' => '2026-01-01',
+            'ends_on' => '2026-12-31',
+        ]);
+        $this->entryWithLedger($company->id, $period->id, '2026-02-10', 1, $cash, $sales, 100000);
+        $this->entryWithLedger($company->id, $period->id, '2026-02-12', 2, $rent, $cash, 50000);
+        $this->entryWithLedger($company->id, $period->id, '2026-02-15', null, $cash, $sales, 250000, false);
+
+        $this->getJson('/api/accounting/reports/income-statement?from_date=2026-02-01&to_date=2026-02-28')
+            ->assertOk()
+            ->assertJsonPath('totals.revenue', '1000.00')
+            ->assertJsonPath('totals.expense', '500.00')
+            ->assertJsonPath('totals.net_income', '500.00')
+            ->assertJsonPath('totals.is_profit', true);
+    }
+
+    public function test_trial_balance_exports_excel_and_pdf_with_current_filters(): void
+    {
+        $company = $this->testCompany();
+        $cash = $this->account($company->id, '1010', 'النقدية', false);
+        $equity = $this->account($company->id, '3100', 'رأس المال', false);
+        $year = AccountingFiscalYear::create([
+            'company_id' => $company->id,
+            'name' => 'السنة المالية',
+            'starts_on' => '2026-01-01',
+            'ends_on' => '2026-12-31',
+        ]);
+        $period = AccountingPeriod::create([
+            'company_id' => $company->id,
+            'fiscal_year_id' => $year->id,
+            'name' => 'الفترة السنوية',
+            'starts_on' => '2026-01-01',
+            'ends_on' => '2026-12-31',
+        ]);
+        $this->entryWithLedger($company->id, $period->id, '2026-02-10', 1, $cash, $equity, 10000);
+
+        $xlsx = $this->get('/api/accounting/reports/trial-balance/export/xlsx?from_date=2026-02-01&to_date=2026-02-28')
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        $this->assertStringStartsWith('PK', $xlsx->getContent());
+
+        $pdf = $this->get('/api/accounting/reports/trial-balance/export/pdf?from_date=2026-02-01&to_date=2026-02-28')
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF', $pdf->getContent());
+    }
+
     private function account(string $companyId, string $code, string $name, bool $isGroup, ?int $parentId = null): AccountingAccount
     {
         return AccountingAccount::create([

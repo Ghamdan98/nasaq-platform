@@ -83,6 +83,65 @@ class UserManagementTest extends TestCase
         $this->getJson('/api/settlement-finance')->assertForbidden();
     }
 
+    public function test_accounting_review_and_post_permissions_are_available_and_sync_to_membership(): void
+    {
+        $user = User::factory()->create(['role' => 'hr', 'status' => 'active']);
+        $membership = CompanyMembership::create([
+            'company_id' => $this->testCompany()->id,
+            'user_id' => $user->id,
+            'role' => 'hr',
+            'permissions_json' => [],
+            'status' => 'active',
+        ]);
+
+        $this->putJson('/api/users/'.$user->id, $this->updateData($user, [
+            'permissions' => [
+                'view_accounting_journals',
+                'manage_accounting_journals',
+                'submit_accounting_journals',
+                'review_accounting_journals',
+                'post_accounting_journals',
+                'reverse_accounting_journals',
+            ],
+        ]))->assertOk();
+
+        $membership->refresh();
+        $this->assertContains('view_accounting_journals', $membership->permissions_json);
+        $this->assertTrue($membership->hasPermission('submit_accounting_journals'));
+        $this->assertTrue($membership->hasPermission('review_accounting_journals'));
+        $this->assertTrue($membership->hasPermission('post_accounting_journals'));
+        $this->assertTrue($membership->hasPermission('reverse_accounting_journals'));
+
+        $catalog = $this->getJson('/api/users/permissions')
+            ->assertOk()
+            ->json('groups');
+        $this->assertArrayHasKey('المحاسبة والقيود', $catalog);
+        $this->assertSame('ترحيل القيود المعتمدة إلى دفتر الأستاذ', $catalog['المحاسبة والقيود']['post_accounting_journals']);
+    }
+
+    public function test_global_role_change_syncs_active_company_membership_to_reviewer(): void
+    {
+        $user = User::factory()->create(['role' => 'hr', 'status' => 'active']);
+        $membership = CompanyMembership::create([
+            'company_id' => $this->testCompany()->id,
+            'user_id' => $user->id,
+            'role' => 'setup_manager',
+            'permissions_json' => ['post_accounting_journals'],
+            'status' => 'active',
+        ]);
+
+        $this->putJson('/api/users/'.$user->id, $this->updateData($user, ['role' => 'reviewer']))
+            ->assertOk();
+
+        $membership->refresh();
+        $this->assertSame('reviewer', $membership->role);
+        $this->assertSame([], $membership->permissions_json);
+        $this->assertTrue($membership->hasPermission('view_accounting_journals'));
+        $this->assertTrue($membership->hasPermission('review_accounting_journals'));
+        $this->assertFalse($membership->hasPermission('post_accounting_journals'));
+        $this->assertSame(0, $user->fresh()->tokens()->count());
+    }
+
     public function test_disable_revokes_tokens_and_blocks_login_and_existing_authenticated_requests(): void
     {
         $user = User::factory()->create(['role' => 'reviewer', 'status' => 'active', 'password' => 'StrongPass123!']);

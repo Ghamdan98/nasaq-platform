@@ -58,6 +58,7 @@ class AccountingOpeningBalanceController extends Controller
 
             $setup = CompanyFinancialSetupVersion::query()
                 ->where('company_id', $company->getKey())
+                ->where('status', 'approved')
                 ->orderByDesc('version')
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -131,7 +132,7 @@ class AccountingOpeningBalanceController extends Controller
                 'company_id' => $company->getKey(),
                 'action' => 'accounting_opening_balance_draft_created',
                 'entity_type' => AccountingOpeningBalanceBatch::class,
-                'entity_id' => 0,
+                'entity_uuid' => $batch->getKey(),
                 'new_values_json' => [
                     'batch_id' => $batch->getKey(),
                     'fiscal_year_id' => $year->getKey(),

@@ -1,6 +1,9 @@
 import { useState } from 'react'
-import { getAccountingTrialBalance } from '../services/api'
+import { downloadAccountingTrialBalance, getAccountingTrialBalance } from '../services/api'
 import { hasUserPermission } from '../utils/permissions'
+import { currentYearStartForInput, todayForInput } from '../utils/dates'
+import { saveDownload } from '../utils/employees'
+import AccountingReportHeader from '../components/accounting/AccountingReportHeader'
 
 const COLUMNS = [
   ['opening_debit', 'الافتتاحي مدين'],
@@ -14,16 +17,18 @@ const COLUMNS = [
 export default function AccountingTrialBalancePage({ user, onNavigate }) {
   const canView = hasUserPermission(user, 'view_accounting_journals')
     || hasUserPermission(user, 'manage_accounting_journals')
-  const [fromDate, setFromDate] = useState('')
-  const [toDate, setToDate] = useState('')
+  const [fromDate, setFromDate] = useState(currentYearStartForInput)
+  const [toDate, setToDate] = useState(todayForInput)
   const [report, setReport] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
 
   const submit = async event => {
     event.preventDefault()
     setBusy(true)
     setError('')
+    setMessage('')
     setReport(null)
     try {
       setReport(await getAccountingTrialBalance(fromDate, toDate))
@@ -54,7 +59,7 @@ export default function AccountingTrialBalancePage({ user, onNavigate }) {
             required
             type="date"
             value={fromDate}
-            onChange={event => setFromDate(event.target.value)}
+            onChange={event => { setFromDate(event.target.value); setReport(null); setMessage('') }}
             className="rounded-lg border border-slate-300 px-3 py-2"
           />
         </label>
@@ -64,7 +69,7 @@ export default function AccountingTrialBalancePage({ user, onNavigate }) {
             required
             type="date"
             value={toDate}
-            onChange={event => setToDate(event.target.value)}
+            onChange={event => { setToDate(event.target.value); setReport(null); setMessage('') }}
             className="rounded-lg border border-slate-300 px-3 py-2"
           />
         </label>
@@ -78,9 +83,37 @@ export default function AccountingTrialBalancePage({ user, onNavigate }) {
       </form>
 
       {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert">{error}</p>}
+      {message && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800" role="status">{message}</p>}
 
       {report && (
-        <div className="space-y-3">
+        <div className="accounting-report space-y-3">
+          <AccountingReportHeader
+            header={report.header}
+            title="ميزان المراجعة"
+            period={{ 'من تاريخ': report.from_date, 'إلى تاريخ': report.to_date }}
+          />
+          <div className="accounting-report-actions no-print flex flex-wrap gap-2">
+            <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold" onClick={() => window.print()}>طباعة التقرير</button>
+            {['xlsx', 'pdf'].map(format => (
+              <button
+                key={format}
+                type="button"
+                disabled={busy}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold"
+                onClick={async () => {
+                  setBusy(true); setError(''); setMessage('')
+                  try {
+                    saveDownload(await downloadAccountingTrialBalance(report.from_date, report.to_date, format))
+                    setMessage(format === 'xlsx' ? 'تم تنزيل تقرير Excel بنجاح.' : 'تم تنزيل تقرير PDF بنجاح.')
+                  } catch (requestError) {
+                    setError(requestError.message)
+                  } finally { setBusy(false) }
+                }}
+              >
+                {format === 'xlsx' ? 'تصدير Excel' : 'تصدير PDF'}
+              </button>
+            ))}
+          </div>
           <div className={`rounded-lg p-3 text-sm font-semibold ${report.totals.is_balanced ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`} role="status">
             {report.totals.is_balanced
               ? 'إجمالي الأرصدة الختامية متوازن.'

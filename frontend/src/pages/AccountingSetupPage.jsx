@@ -3,13 +3,17 @@ import { ChevronDown, Search } from 'lucide-react'
 import {
   applyCommercialChartOfAccountsTemplate,
   accountingSetup,
+  applyChartOfAccountsImport,
   createAccountingAccount,
   createAccountingFiscalYear,
   createAccountingPeriod,
+  downloadChartOfAccountsTemplate,
+  previewChartOfAccountsImport,
   updateAccountingAccount,
   updateAccountingFiscalYear,
   updateAccountingPeriod,
 } from '../services/api'
+import { saveDownload } from '../utils/employees'
 import { hasUserPermission } from '../utils/permissions'
 
 const EMPTY_ACCOUNT = {
@@ -251,6 +255,12 @@ export default function AccountingSetupPage({ user }) {
   const [accountSearch, setAccountSearch] = useState('')
   const [accountView, setAccountView] = useState('tree')
   const [expandedAccounts, setExpandedAccounts] = useState({})
+  const [chartImportFile, setChartImportFile] = useState(null)
+  const [chartImportPreview, setChartImportPreview] = useState(null)
+  const [chartImportIssues, setChartImportIssues] = useState([])
+  const [chartImportBusy, setChartImportBusy] = useState(false)
+  const [chartImportReplaceExisting, setChartImportReplaceExisting] = useState(false)
+  const chartImportFileRef = useRef(null)
   const [selectedAccountId, setSelectedAccountId] = useState('')
   const selectedAccountRef = useRef(null)
   const canManage = hasUserPermission(user, 'manage_accounting_setup')
@@ -304,6 +314,75 @@ export default function AccountingSetupPage({ user }) {
     const result = await accountingSetup()
     setData(result)
     return result
+  }
+
+  const downloadChartTemplate = async () => {
+    setChartImportBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      saveDownload(await downloadChartOfAccountsTemplate())
+      setMessage('تم تنزيل دليل حسابات تجاري عام بصيغة Excel. راجعه وعدّله حسب نشاط منشأتك قبل رفعه.')
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setChartImportBusy(false)
+    }
+  }
+
+  const previewChartImport = async event => {
+    event.preventDefault()
+    if (!chartImportFile) {
+      setChartImportIssues([{ row: 1, column: 'file', reason: 'اختر ملف Excel بصيغة XLSX أولًا.' }])
+      return
+    }
+
+    setChartImportBusy(true)
+    setError('')
+    setMessage('')
+    setChartImportIssues([])
+    setChartImportPreview(null)
+    try {
+      setChartImportPreview(await previewChartOfAccountsImport(chartImportFile, chartImportReplaceExisting))
+    } catch (requestError) {
+      setChartImportIssues(requestError.details || [])
+      setError(requestError.details?.length ? 'تعذر إعداد المعاينة. راجع أخطاء الملف أدناه.' : requestError.message)
+    } finally {
+      setChartImportBusy(false)
+    }
+  }
+
+  const applyChartImport = async () => {
+    if (!chartImportPreview || chartImportBusy) return
+    const confirmed = chartImportPreview.replace_existing
+      ? window.confirm(
+          `سيتم استبدال الدليل الحالي: حذف ${chartImportPreview.existing_accounts_to_remove} حسابًا ثم إنشاء ${chartImportPreview.total_accounts} حسابًا من الملف. سيُحفظ الدليل القديم في نسخة خاصة. يتعذر الاستبدال إذا وُجدت قيود محاسبية. هل تؤكد؟`,
+        )
+      : window.confirm(
+          `سيتم إضافة ${chartImportPreview.total_accounts} حسابًا جديدًا إلى دليل المنشأة. لن يتم استبدال الحسابات الموجودة أو تعديلها. هل تؤكد التطبيق؟`,
+        )
+    if (!confirmed) return
+
+    setChartImportBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      const result = await applyChartOfAccountsImport(chartImportPreview.preview_token)
+      await refresh()
+      setChartImportPreview(null)
+      setChartImportFile(null)
+      setChartImportReplaceExisting(false)
+      if (chartImportFileRef.current) chartImportFileRef.current.value = ''
+      setChartImportIssues([])
+      setMessage(result.replace_existing
+        ? `تم استبدال الدليل وإضافة ${result.accounts_created} حسابًا. النسخة السابقة: ${result.backup_archive || 'لم تكن هناك حسابات سابقة'}.`
+        : `تمت إضافة ${result.accounts_created} حسابًا إلى دليل الحسابات.`)
+    } catch (requestError) {
+      setChartImportIssues(requestError.details || [])
+      setError(requestError.details?.length ? 'تعذر تطبيق المعاينة. راجع الأخطاء أدناه.' : requestError.message)
+    } finally {
+      setChartImportBusy(false)
+    }
   }
 
   useEffect(() => {
@@ -541,6 +620,139 @@ export default function AccountingSetupPage({ user }) {
                   تطبيق قالب دليل الحسابات التجاري
                 </button>
               </div>
+            )}
+            {canManage && (
+              <section className="system-preview system-stack" aria-labelledby="chart-import-title">
+                <div>
+                  <h3 id="chart-import-title" className="font-bold">استيراد شجرة الحسابات من Excel</h3>
+                  <p className="text-sm text-slate-600">
+                    يمكنك إضافة حسابات جديدة أو اختيار استبدال الدليل بالكامل بعد المعاينة. يتطلب الاستبدال تأكيدًا صريحًا ولا يُسمح به عند وجود قيود محاسبية.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button className="system-button" type="button" disabled={chartImportBusy} onClick={downloadChartTemplate}>
+                    {chartImportBusy ? 'جارٍ المعالجة…' : 'تنزيل نموذج Excel'}
+                  </button>
+                </div>
+                <form className="system-stack" onSubmit={previewChartImport}>
+                  <label className="system-label">
+                    <span>ملف شجرة الحسابات بصيغة XLSX (حتى 2000 حساب)</span>
+                    <input
+                      ref={chartImportFileRef}
+                      className="system-input"
+                      type="file"
+                      accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                      disabled={chartImportBusy}
+                      onChange={event => {
+                        setChartImportFile(event.target.files?.[0] || null)
+                        setChartImportPreview(null)
+                        setChartImportIssues([])
+                        setError('')
+                      }}
+                    />
+                  </label>
+                  {accounts.length > 0 && (
+                    <label className="flex items-start gap-2 text-sm text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={chartImportReplaceExisting}
+                        disabled={chartImportBusy}
+                        onChange={event => {
+                          setChartImportReplaceExisting(event.target.checked)
+                          setChartImportPreview(null)
+                          setChartImportIssues([])
+                          setError('')
+                        }}
+                      />
+                      <span>
+                        استبدال الدليل الحالي بالكامل
+                        <span className="mt-1 block text-xs text-amber-800">
+                          يحذف الحسابات الحالية ويستبدلها بمحتوى الملف بعد التأكيد. يُحفظ الدليل السابق في نسخة خاصة، ويُمنع الاستبدال عند وجود أي قيد محاسبي.
+                        </span>
+                      </span>
+                    </label>
+                  )}
+                  <p className="text-xs text-slate-500">
+                    يجب أن يحتوي الصف الأول على الأعمدة: code, name_ar, name_en, category, parent_code, is_group, is_active.
+                    اترك parent_code فارغًا للحساب الجذري؛ وتكون قيم التصنيف باللغة الإنجليزية كما في ورقة التعليمات.
+                  </p>
+                  <div className="system-actions">
+                    <button className="system-button system-button-primary" type="submit" disabled={chartImportBusy || !chartImportFile}>
+                      {chartImportBusy ? 'جارٍ فحص الملف…' : 'معاينة الاستيراد'}
+                    </button>
+                  </div>
+                </form>
+
+                {chartImportIssues.length > 0 && (
+                  <div className="system-alert system-error" role="alert">
+                    <p className="font-bold">أخطاء تمنع الاستيراد:</p>
+                    <ul className="mt-2 list-inside list-disc space-y-1">
+                      {chartImportIssues.map((issue, index) => (
+                        <li key={`${issue.row}-${issue.column}-${index}`}>
+                          الصف {issue.row}، العمود {issue.column}: {issue.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {chartImportPreview && (
+                  <div className="system-stack" aria-live="polite">
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+                      معاينة صالحة: {chartImportPreview.replace_existing
+                        ? `استبدال ${chartImportPreview.existing_accounts_to_remove} حسابًا بـ ${chartImportPreview.total_accounts} حسابًا من الملف`
+                        : `${chartImportPreview.total_accounts} حسابًا جديدًا`}
+                      {' · '}جذري: {chartImportPreview.root_accounts}
+                      {' · '}تجميعي: {chartImportPreview.group_accounts}
+                      {' · '}تفصيلي: {chartImportPreview.detail_accounts}
+                      <p className="mt-1 font-semibold">
+                        {chartImportPreview.replace_existing
+                          ? 'سيُحفظ الدليل الحالي في نسخة خاصة قبل الاستبدال. سيتم إلغاء المعاينة تلقائيًا بعد 15 دقيقة.'
+                          : 'لن تتغير الحسابات الحالية. سيتم إلغاء المعاينة تلقائيًا بعد 15 دقيقة.'}
+                      </p>
+                    </div>
+                    <div className="max-h-80 overflow-auto rounded-xl border border-slate-200">
+                      <table className="w-full min-w-[760px] text-right text-sm">
+                        <thead className="sticky top-0 bg-slate-100">
+                          <tr>
+                            {['صف Excel', 'الرمز', 'اسم الحساب', 'التصنيف', 'رمز الأب', 'النوع', 'الحالة'].map(label => (
+                              <th className="p-2" key={label}>{label}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {chartImportPreview.accounts.map(account => (
+                            <tr className="border-t border-slate-200" key={`${account.row}-${account.code}`}>
+                              <td className="p-2">{account.row}</td>
+                              <td className="p-2" dir="ltr">{account.code}</td>
+                              <td className="p-2">{account.name_ar}</td>
+                              <td className="p-2">{CATEGORY_LABELS[account.category] || account.category}</td>
+                              <td className="p-2" dir="ltr">{account.parent_code || '—'}</td>
+                              <td className="p-2">{account.is_group ? 'تجميعي' : 'تفصيلي'}</td>
+                              <td className="p-2">{account.is_active ? 'فعال' : 'غير فعال'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="system-actions">
+                      <button className="system-button system-button-primary" type="button" disabled={chartImportBusy} onClick={applyChartImport}>
+                        {chartImportBusy
+                          ? (chartImportPreview.replace_existing ? 'جارٍ استبدال الدليل…' : 'جارٍ إضافة الحسابات…')
+                          : (chartImportPreview.replace_existing ? 'تأكيد استبدال الدليل' : 'تأكيد إضافة الحسابات')}
+                      </button>
+                      <button
+                        className="system-button"
+                        type="button"
+                        disabled={chartImportBusy}
+                        onClick={() => { setChartImportPreview(null); setChartImportIssues([]) }}
+                      >
+                        إلغاء المعاينة
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </section>
             )}
             {canManage && (
               <form className="system-stack" onSubmit={saveAccount}>

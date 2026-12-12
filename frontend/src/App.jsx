@@ -23,6 +23,7 @@ const AccountingJournalsPage = lazy(() => import('./pages/AccountingJournalsPage
 const AccountingTrialBalancePage = lazy(() => import('./pages/AccountingTrialBalancePage'))
 const AccountingGeneralLedgerPage = lazy(() => import('./pages/AccountingGeneralLedgerPage'))
 const AccountingOpeningBalancesPage = lazy(() => import('./pages/AccountingOpeningBalancesPage'))
+const AccountingFinancialStatementsPage = lazy(() => import('./pages/AccountingFinancialStatementsPage'))
 
 function readUser() {
   if (!window.localStorage.getItem('auth_token') && !window.localStorage.getItem('token')) return null
@@ -82,7 +83,7 @@ export default function App() {
   return (
     <div dir={settings['display.locale'].startsWith('ar') ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-100 p-4 text-slate-900 md:p-6">
       <div className="mx-auto flex max-w-[1600px] flex-col gap-6 lg:flex-row">
-        {!printMatch && <AppSidebar user={user} currentPage={['/developer/settings', '/users', '/data-management', '/company/setup', '/company/financial-setup', '/accounting/setup', '/accounting/journals', '/accounting/opening-balances', '/accounting/reports/trial-balance', '/accounting/reports/general-ledger'].includes(routePath) ? routePath.slice(1) : isAdvances ? route.slice(1) : isEmployees ? 'employees' : detailsMatch || isHistory ? 'transactions' : 'calculator'} onNavigate={navigate} />}
+        {!printMatch && <AppSidebar user={user} currentPage={['/developer/settings', '/users', '/data-management', '/company/setup', '/company/financial-setup', '/accounting/setup', '/accounting/journals', '/accounting/opening-balances', '/accounting/reports/trial-balance', '/accounting/reports/general-ledger', '/accounting/reports/financial-statements'].includes(routePath) ? routePath.slice(1) : isAdvances ? route.slice(1) : isEmployees ? 'employees' : detailsMatch || isHistory ? 'transactions' : 'calculator'} onNavigate={navigate} />}
         <div className={`min-w-0 flex-1 space-y-6 ${printMatch ? 'print-route' : ''}`}>
           {!printMatch && <AppHeader onLogout={async () => { try { await logout() } finally { setUser(null) } }} user={{ name: user.name || 'المستخدم', role: user.role || 'hr' }} />}
           {unavailable && <p role="status" className="system-alert no-print">تعذر تحديث إعدادات الهوية؛ يجري استخدام آخر إعدادات متاحة.</p>}
@@ -117,6 +118,10 @@ export default function App() {
           ) : routePath === '/accounting/reports/general-ledger' ? (
             <Suspense fallback={<p className="system-panel" role="status">جارٍ تحميل دفتر الأستاذ…</p>}>
               <AccountingGeneralLedgerPage user={user} initialQuery={route.split('?')[1] || ''} onNavigate={navigate} />
+            </Suspense>
+          ) : routePath === '/accounting/reports/financial-statements' ? (
+            <Suspense fallback={<p className="system-panel" role="status">جارٍ تحميل القوائم المالية…</p>}>
+              <AccountingFinancialStatementsPage user={user} />
             </Suspense>
           ) : isAdvances ? (
             <AdvancesPage key={route} user={user} initialTab={route === '/financial-review' ? 'finance' : 'advances'} onOpenTransaction={id => navigate(`/transactions/${id}`)} />

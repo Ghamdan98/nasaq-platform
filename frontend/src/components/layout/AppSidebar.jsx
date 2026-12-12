@@ -35,6 +35,7 @@ function getNavigationModules(user) {
         { label: 'الأرصدة الافتتاحية', page: 'accounting/opening-balances', visible: isApplicationUser && hasAnyPermission(JOURNAL_PERMISSIONS) },
         { label: 'ميزان المراجعة', page: 'accounting/reports/trial-balance', visible: isApplicationUser && hasAnyPermission(JOURNAL_PERMISSIONS) },
         { label: 'دفتر الأستاذ العام', page: 'accounting/reports/general-ledger', visible: isApplicationUser && hasAnyPermission(JOURNAL_PERMISSIONS) },
+        { label: 'القوائم المالية', page: 'accounting/reports/financial-statements', visible: isApplicationUser && hasAnyPermission(JOURNAL_PERMISSIONS) },
       ],
     },
     {

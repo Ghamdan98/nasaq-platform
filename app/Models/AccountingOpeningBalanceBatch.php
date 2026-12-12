@@ -2,15 +2,17 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class AccountingOpeningBalanceBatch extends Model
 {
-    use HasUuids;
+    public $incrementing = false;
+
+    protected $keyType = 'string';
 
     protected $fillable = [
+        'id',
         'company_id',
         'fiscal_year_id',
         'financial_setup_version_id',

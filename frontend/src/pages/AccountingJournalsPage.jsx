@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   accountingSetup,
   cancelAccountingJournalDraft,
+  downloadAccountingJournalPdf,
   approveAccountingJournal,
   createAccountingJournalDraft,
   getAccountingJournalDraft,
@@ -13,8 +14,10 @@ import {
   submitAccountingJournal,
   updateAccountingJournalDraft,
 } from '../services/api'
-import { todayForInput } from '../utils/dates'
+import { formatDate, todayForInput } from '../utils/dates'
 import { hasUserPermission } from '../utils/permissions'
+import { saveDownload } from '../utils/employees'
+import AccountingReportHeader from '../components/accounting/AccountingReportHeader'
 
 const EMPTY_LINE = () => ({ account_id: '', description: '', debit_amount: '', credit_amount: '' })
 const EMPTY_FORM = () => ({
@@ -493,11 +496,89 @@ export default function AccountingJournalsPage({ user, initialEntryId = null }) 
       )}
 
       {detail && (
-        <div className="fixed inset-0 z-40 overflow-y-auto bg-slate-950/50 p-4">
-          <section role="dialog" aria-modal="true" aria-label="تفاصيل القيد" className="system-stack mx-auto max-w-5xl rounded-3xl bg-white p-5">
+        <div className="journal-print-modal fixed inset-0 z-40 overflow-y-auto bg-slate-950/50 p-4">
+          <div className="journal-print-document" dir="rtl">
+            <header className="journal-print-header">
+              <div>
+                {detail.header?.company?.trade_name || detail.header?.company?.legal_name ? (
+                  <div className="journal-print-company">{detail.header.company.trade_name || detail.header.company.legal_name}</div>
+                ) : null}
+                {detail.header?.company?.commercial_registration_number && <div className="journal-print-muted">السجل التجاري: {detail.header.company.commercial_registration_number}</div>}
+                {detail.header?.company?.phone && <div className="journal-print-muted">الهاتف: {detail.header.company.phone}</div>}
+                {detail.header?.company?.contact_email && <div className="journal-print-muted" dir="ltr">{detail.header.company.contact_email}</div>}
+                {detail.header?.company?.address && <div className="journal-print-muted">{detail.header.company.address}</div>}
+              </div>
+              {detail.header?.logo_url && <img src={detail.header.logo_url} alt="شعار المنشأة" className="journal-print-logo" />}
+            </header>
+            <h1 className="journal-print-title">القيد اليومي</h1>
+            <table className="journal-print-info">
+              <tbody>
+                <tr>
+                  <th>رقم القيد</th><td>{detail.entry_number || '—'}</td>
+                  <th>الحالة</th><td>{statusLabel(detail.status)}</td>
+                </tr>
+                <tr>
+                  <th>التاريخ</th><td dir="ltr">{formatDate(detail.entry_date)}</td>
+                  <th>الفترة المالية</th><td>{detail.period.name} ({detail.period.starts_on || '—'} — {detail.period.ends_on || '—'})</td>
+                </tr>
+                <tr><th>الوصف</th><td colSpan="3">{detail.description}</td></tr>
+                <tr><th>المرجع</th><td colSpan="3">{detail.reference || '—'}</td></tr>
+              </tbody>
+            </table>
+            <table className="journal-print-lines">
+              <thead><tr><th>#</th><th>الحساب</th><th>البيان</th><th>مدين</th><th>دائن</th></tr></thead>
+              <tbody>
+                {detail.lines.map(line => (
+                  <tr key={line.id}>
+                    <td>{line.line_number}</td>
+                    <td>{line.account_code} — {line.account_name}</td>
+                    <td>{line.description || '—'}</td>
+                    <td dir="ltr">{line.debit_amount || '—'}</td>
+                    <td dir="ltr">{line.credit_amount || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr><td colSpan="3">الإجماليات وحالة التوازن</td><td dir="ltr">{detail.totals.debit}</td><td dir="ltr">{detail.totals.credit}</td></tr>
+                <tr><td colSpan="3">الفرق</td><td colSpan="2" dir="ltr">{detail.totals.difference}</td></tr>
+              </tfoot>
+            </table>
+            <p className={`journal-print-status ${detail.totals.difference === '0.00' ? 'balanced' : 'unbalanced'}`}>
+              {detail.totals.difference === '0.00' ? 'متوازن — المدين يساوي الدائن' : `غير متوازن — الفرق ${detail.totals.difference}`}
+            </p>
+            {detail.header?.footer && <footer className="journal-print-footer">{detail.header.footer}</footer>}
+          </div>
+          <section role="dialog" aria-modal="true" aria-label="تفاصيل القيد" className="journal-screen-details system-stack mx-auto max-w-5xl rounded-3xl bg-white p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-xl font-bold">تفاصيل القيد — {statusLabel(detail.status)}</h2>
-              <button className="system-button" type="button" onClick={() => setDetail(null)}>إغلاق</button>
+              <button className="system-button no-print" type="button" onClick={() => setDetail(null)}>إغلاق</button>
+            </div>
+            <AccountingReportHeader
+              header={detail.header}
+              title="القيد اليومي"
+              period={{
+                'رقم القيد': detail.entry_number || '—',
+                'التاريخ': detail.entry_date,
+                'الفترة المالية': detail.period.name,
+                'الحالة': statusLabel(detail.status),
+              }}
+            />
+            <div className="accounting-report-actions no-print flex flex-wrap gap-2">
+              <button className="system-button" type="button" onClick={() => window.print()}>طباعة القيد</button>
+              <button
+                className="system-button"
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true); setError(''); setMessage('')
+                  try {
+                    saveDownload(await downloadAccountingJournalPdf(detail.id))
+                    setMessage('تم تنزيل القيد بصيغة PDF بنجاح.')
+                  } catch (requestError) { setError(requestError.message) } finally { setBusy(false) }
+                }}
+              >
+                تنزيل PDF
+              </button>
             </div>
             <p className="break-all font-mono text-xs">{detail.entry_number ? `رقم القيد: ${detail.entry_number}` : 'المعرّف الداخلي'}: {detail.id}</p>
             <p>{detail.period.name} · {detail.period.is_open ? 'الفترة مفتوحة' : 'الفترة مقفلة'}</p>

@@ -2,17 +2,398 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exports\Accounting\AccountingReportSpreadsheet;
 use App\Http\Controllers\Controller;
 use App\Models\AccountingAccount;
 use App\Models\AccountingLedgerLine;
+use App\Models\Company;
 use App\Models\CompanyMembership;
+use App\Services\SystemSettingsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
+use Mpdf\Mpdf;
+use Mpdf\Output\Destination;
 
 class AccountingReportController extends Controller
 {
+    public function exportTrialBalance(Request $request, string $format)
+    {
+        $this->assertFormat($format);
+        $membership = $this->viewer($request);
+        $data = $request->validate([
+            'from_date' => ['required', 'date_format:Y-m-d'],
+            'to_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:from_date'],
+        ]);
+        $data['header'] = $this->reportHeader($membership->company_id);
+        $response = $this->trialBalance($request);
+        $report = $response->getData(true);
+
+        $columns = [
+            ['key' => 'code', 'label' => 'رمز الحساب'],
+            ['key' => 'name_ar', 'label' => 'اسم الحساب'],
+            ['key' => 'opening_debit', 'label' => 'رصيد أول المدة مدين'],
+            ['key' => 'opening_credit', 'label' => 'رصيد أول المدة دائن'],
+            ['key' => 'period_debit', 'label' => 'حركة مدين'],
+            ['key' => 'period_credit', 'label' => 'حركة دائن'],
+            ['key' => 'closing_debit', 'label' => 'رصيد آخر المدة مدين'],
+            ['key' => 'closing_credit', 'label' => 'رصيد آخر المدة دائن'],
+        ];
+        $moneyKeys = ['opening_debit', 'opening_credit', 'period_debit', 'period_credit', 'closing_debit', 'closing_credit'];
+        $rows = array_map(fn (array $account) => [
+            'code' => $account['code'],
+            'name_ar' => $account['name_ar'],
+            'opening_debit' => $account['opening_debit'],
+            'opening_credit' => $account['opening_credit'],
+            'period_debit' => $account['period_debit'],
+            'period_credit' => $account['period_credit'],
+            'closing_debit' => $account['closing_debit'],
+            'closing_credit' => $account['closing_credit'],
+        ], $report['accounts']);
+
+        $totals = array_merge(['label' => 'الإجمالي'], array_intersect_key($report['totals'], array_flip($moneyKeys)));
+        return $this->downloadReport(
+            $format,
+            'ميزان المراجعة',
+            'trial-balance',
+            $data['header'],
+            ['من تاريخ' => $report['from_date'], 'إلى تاريخ' => $report['to_date']],
+            $columns,
+            $rows,
+            $totals,
+            $moneyKeys,
+            [
+                'balanced' => (bool) $report['totals']['is_balanced'],
+                'text' => $report['totals']['is_balanced'] ? 'ميزان المراجعة متوازن.' : 'ميزان المراجعة غير متوازن؛ يجب مراجعة القيود المرحّلة.',
+            ]
+        );
+    }
+
+    public function exportGeneralLedger(Request $request, string $format)
+    {
+        $this->assertFormat($format);
+        $membership = $this->viewer($request);
+        $header = $this->reportHeader($membership->company_id);
+        $response = $this->generalLedger($request);
+        $report = $response->getData(true);
+
+        $columns = [
+            ['key' => 'entry_date', 'label' => 'التاريخ'],
+            ['key' => 'entry_number', 'label' => 'رقم القيد'],
+            ['key' => 'reference', 'label' => 'المرجع'],
+            ['key' => 'description', 'label' => 'الوصف'],
+            ['key' => 'debit', 'label' => 'مدين'],
+            ['key' => 'credit', 'label' => 'دائن'],
+            ['key' => 'balance_debit', 'label' => 'الرصيد مدين'],
+            ['key' => 'balance_credit', 'label' => 'الرصيد دائن'],
+        ];
+        $moneyKeys = ['debit', 'credit', 'balance_debit', 'balance_credit'];
+        $rows = array_map(fn (array $line) => [
+            'entry_date' => $line['entry_date'],
+            'entry_number' => $line['entry_number'] ?? '—',
+            'reference' => $line['reference'] ?? '—',
+            'description' => $line['description'] ?? '—',
+            'debit' => $line['debit'],
+            'credit' => $line['credit'],
+            'balance_debit' => $line['balance_debit'],
+            'balance_credit' => $line['balance_credit'],
+        ], $report['lines']);
+        $totals = [
+            'label' => 'الإجمالي',
+            'debit' => $report['period_debit'],
+            'credit' => $report['period_credit'],
+            'balance_debit' => $report['closing_debit'],
+            'balance_credit' => $report['closing_credit'],
+        ];
+
+        return $this->downloadReport(
+            $format,
+            'دفتر الأستاذ العام',
+            'general-ledger',
+            $header,
+            [
+                'الحساب' => $report['account']['code'].' — '.$report['account']['name_ar'],
+                'من تاريخ' => $report['from_date'],
+                'إلى تاريخ' => $report['to_date'],
+                'رصيد أول المدة مدين' => $report['opening_debit'],
+                'رصيد أول المدة دائن' => $report['opening_credit'],
+            ],
+            $columns,
+            $rows,
+            $totals,
+            $moneyKeys
+        );
+    }
+
+    public function exportFinancialPosition(Request $request, string $format)
+    {
+        $this->assertFormat($format);
+        $membership = $this->viewer($request);
+        $response = $this->financialPosition($request);
+        $report = $response->getData(true);
+        $rows = [];
+        foreach ([['الأصول', 'assets'], ['الالتزامات', 'liabilities'], ['حقوق الملكية', 'equity']] as [$sectionLabel, $sectionKey]) {
+            foreach ($report['sections'][$sectionKey] as $account) {
+                $rows[] = [
+                    'section' => $sectionLabel,
+                    'code' => $account['code'],
+                    'name_ar' => $account['name_ar'],
+                    'amount' => $account['amount'],
+                ];
+            }
+        }
+        $columns = [
+            ['key' => 'section', 'label' => 'القسم'],
+            ['key' => 'code', 'label' => 'رمز الحساب'],
+            ['key' => 'name_ar', 'label' => 'الحساب'],
+            ['key' => 'amount', 'label' => 'المبلغ'],
+        ];
+        $totals = [
+            'label' => 'الأصول / الالتزامات وحقوق الملكية',
+            'amount' => $report['totals']['assets'].' / '.$report['totals']['liabilities_and_equity'],
+        ];
+
+        return $this->downloadReport(
+            $format,
+            'قائمة المركز المالي',
+            'financial-position',
+            $this->reportHeader($membership->company_id),
+            ['حتى تاريخ' => $report['as_of_date']],
+            $columns,
+            $rows,
+            $totals,
+            ['amount'],
+            [
+                'balanced' => (bool) $report['totals']['is_balanced'],
+                'text' => $report['totals']['is_balanced']
+                    ? 'قائمة المركز المالي متوازنة.'
+                    : 'قائمة المركز المالي غير متوازنة؛ الفرق '.$report['totals']['difference'],
+            ],
+            $report['notice'] ?? null
+        );
+    }
+
+    public function exportIncomeStatement(Request $request, string $format)
+    {
+        $this->assertFormat($format);
+        $membership = $this->viewer($request);
+        $response = $this->incomeStatement($request);
+        $report = $response->getData(true);
+        $rows = [];
+        foreach (['revenue' => 'الإيرادات', 'expense' => 'المصروفات'] as $sectionKey => $sectionLabel) {
+            foreach ($report['sections'][$sectionKey] as $account) {
+                $rows[] = [
+                    'section' => $sectionLabel,
+                    'code' => $account['code'],
+                    'name_ar' => $account['name_ar'],
+                    'amount' => $account['amount'],
+                ];
+            }
+        }
+        $columns = [
+            ['key' => 'section', 'label' => 'القسم'],
+            ['key' => 'code', 'label' => 'رمز الحساب'],
+            ['key' => 'name_ar', 'label' => 'الحساب'],
+            ['key' => 'amount', 'label' => 'المبلغ'],
+        ];
+        $totals = [
+            'label' => 'صافي الدخل',
+            'amount' => $report['totals']['net_income'],
+        ];
+
+        return $this->downloadReport(
+            $format,
+            'قائمة الدخل',
+            'income-statement',
+            $this->reportHeader($membership->company_id),
+            ['من تاريخ' => $report['from_date'], 'إلى تاريخ' => $report['to_date']],
+            $columns,
+            $rows,
+            $totals,
+            ['amount'],
+            [
+                'balanced' => (bool) $report['totals']['is_profit'],
+                'text' => 'إجمالي الإيرادات '.$report['totals']['revenue'].' · إجمالي المصروفات '.$report['totals']['expense'].' · صافي الدخل '.$report['totals']['net_income'],
+            ],
+            $report['notice'] ?? null
+        );
+    }
+
+    public function financialPosition(Request $request)
+    {
+        $membership = $this->viewer($request);
+        $data = $request->validate([
+            'as_of_date' => ['required', 'date_format:Y-m-d'],
+        ]);
+        $companyId = $membership->company_id;
+
+        $accounts = AccountingAccount::query()
+            ->where('company_id', $companyId)
+            ->whereIn('category', ['asset', 'liability', 'equity'])
+            ->orderBy('code')
+            ->get(['id', 'code', 'name_ar', 'category', 'parent_account_id', 'is_group', 'is_active']);
+
+        $totalsByAccount = array_fill_keys($accounts->pluck('id')->all(), 0);
+        $movements = AccountingLedgerLine::query()
+            ->join('accounting_journal_entries as report_entries', function ($join) {
+                $join->on('report_entries.id', '=', 'accounting_ledger_lines.journal_entry_id')
+                    ->on('report_entries.company_id', '=', 'accounting_ledger_lines.company_id');
+            })
+            ->where('accounting_ledger_lines.company_id', $companyId)
+            ->where('report_entries.status', 'posted')
+            ->where('accounting_ledger_lines.entry_date', '<=', $data['as_of_date'])
+            ->select('accounting_ledger_lines.account_id')
+            ->selectRaw("SUM(CASE WHEN accounting_ledger_lines.side = 'debit' THEN accounting_ledger_lines.amount_minor ELSE -accounting_ledger_lines.amount_minor END) AS net_minor")
+            ->groupBy('accounting_ledger_lines.account_id')
+            ->get();
+
+        $accountsById = $accounts->keyBy(fn (AccountingAccount $account) => (int) $account->getKey());
+        foreach ($movements as $movement) {
+            $accountId = (int) $movement->account_id;
+            $visited = [];
+            $currentId = $accountId;
+            while (isset($totalsByAccount[$currentId]) && ! isset($visited[$currentId])) {
+                $visited[$currentId] = true;
+                $totalsByAccount[$currentId] += (int) $movement->net_minor;
+                $parentId = $accountsById[$currentId]->parent_account_id;
+                $currentId = $parentId === null ? null : (int) $parentId;
+            }
+        }
+
+        $sections = [
+            'assets' => [],
+            'liabilities' => [],
+            'equity' => [],
+        ];
+        $assetMinor = 0;
+        $liabilityMinor = 0;
+        $equityMinor = 0;
+
+        foreach ($accounts as $account) {
+            $netMinor = $totalsByAccount[(int) $account->getKey()] ?? 0;
+            $displayMinor = in_array($account->category, ['liability', 'equity'], true)
+                ? -$netMinor
+                : $netMinor;
+            if ($account->category === 'asset') {
+                $assetMinor += $account->is_group ? 0 : $displayMinor;
+            } elseif ($account->category === 'liability') {
+                $liabilityMinor += $account->is_group ? 0 : $displayMinor;
+            } elseif ($account->category === 'equity') {
+                $equityMinor += $account->is_group ? 0 : $displayMinor;
+            }
+
+            $row = [
+                'id' => $account->getKey(),
+                'code' => $account->code,
+                'name_ar' => $account->name_ar,
+                'is_group' => $account->is_group,
+                'is_active' => $account->is_active,
+                'level' => $this->accountLevel($account, $accountsById),
+                'amount' => $this->formatMinor($displayMinor),
+            ];
+            $sections[$account->category === 'asset' ? 'assets' : ($account->category === 'liability' ? 'liabilities' : 'equity')][] = $row;
+        }
+
+        $liabilitiesAndEquityMinor = $liabilityMinor + $equityMinor;
+
+        return response()->json([
+            'as_of_date' => $data['as_of_date'],
+            'header' => $this->reportHeader($companyId),
+            'sections' => $sections,
+            'totals' => [
+                'assets' => $this->formatMinor($assetMinor),
+                'liabilities' => $this->formatMinor($liabilityMinor),
+                'equity' => $this->formatMinor($equityMinor),
+                'liabilities_and_equity' => $this->formatMinor($liabilitiesAndEquityMinor),
+                'difference' => $this->formatMinor($assetMinor - $liabilitiesAndEquityMinor),
+                'is_balanced' => $assetMinor === $liabilitiesAndEquityMinor,
+            ],
+            'notice' => 'قائمة أولية مبنية على فئات دليل الحسابات؛ الأرباح والخسائر غير المرحلة ومخصصات نهاية الفترة تحتاج معالجة محاسبية مستقلة.',
+        ]);
+    }
+
+    public function incomeStatement(Request $request)
+    {
+        $membership = $this->viewer($request);
+        $data = $request->validate([
+            'from_date' => ['required', 'date_format:Y-m-d'],
+            'to_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:from_date'],
+        ]);
+        $companyId = $membership->company_id;
+
+        $accounts = AccountingAccount::query()
+            ->where('company_id', $companyId)
+            ->whereIn('category', ['revenue', 'expense'])
+            ->orderBy('code')
+            ->get(['id', 'code', 'name_ar', 'category', 'parent_account_id', 'is_group', 'is_active']);
+
+        $totalsByAccount = array_fill_keys($accounts->pluck('id')->all(), 0);
+        $movements = AccountingLedgerLine::query()
+            ->join('accounting_journal_entries as report_entries', function ($join) {
+                $join->on('report_entries.id', '=', 'accounting_ledger_lines.journal_entry_id')
+                    ->on('report_entries.company_id', '=', 'accounting_ledger_lines.company_id');
+            })
+            ->where('accounting_ledger_lines.company_id', $companyId)
+            ->where('report_entries.status', 'posted')
+            ->whereBetween('accounting_ledger_lines.entry_date', [$data['from_date'], $data['to_date']])
+            ->select('accounting_ledger_lines.account_id')
+            ->selectRaw("SUM(CASE WHEN accounting_ledger_lines.side = 'debit' THEN accounting_ledger_lines.amount_minor ELSE -accounting_ledger_lines.amount_minor END) AS net_minor")
+            ->groupBy('accounting_ledger_lines.account_id')
+            ->get();
+
+        $accountsById = $accounts->keyBy(fn (AccountingAccount $account) => (int) $account->getKey());
+        foreach ($movements as $movement) {
+            $accountId = (int) $movement->account_id;
+            $visited = [];
+            $currentId = $accountId;
+            while (isset($totalsByAccount[$currentId]) && ! isset($visited[$currentId])) {
+                $visited[$currentId] = true;
+                $totalsByAccount[$currentId] += (int) $movement->net_minor;
+                $parentId = $accountsById[$currentId]->parent_account_id;
+                $currentId = $parentId === null ? null : (int) $parentId;
+            }
+        }
+
+        $revenueMinor = 0;
+        $expenseMinor = 0;
+        $sections = ['revenue' => [], 'expense' => []];
+        foreach ($accounts as $account) {
+            $netMinor = $totalsByAccount[(int) $account->getKey()] ?? 0;
+            $displayMinor = $account->category === 'revenue' ? -$netMinor : $netMinor;
+            if ($account->category === 'revenue') {
+                $revenueMinor += $account->is_group ? 0 : $displayMinor;
+            } else {
+                $expenseMinor += $account->is_group ? 0 : $displayMinor;
+            }
+            $sections[$account->category][] = [
+                'id' => $account->getKey(),
+                'code' => $account->code,
+                'name_ar' => $account->name_ar,
+                'is_group' => $account->is_group,
+                'is_active' => $account->is_active,
+                'level' => $this->accountLevel($account, $accountsById),
+                'amount' => $this->formatMinor($displayMinor),
+            ];
+        }
+
+        $netIncomeMinor = $revenueMinor - $expenseMinor;
+
+        return response()->json([
+            'from_date' => $data['from_date'],
+            'to_date' => $data['to_date'],
+            'header' => $this->reportHeader($companyId),
+            'sections' => $sections,
+            'totals' => [
+                'revenue' => $this->formatMinor($revenueMinor),
+                'expense' => $this->formatMinor($expenseMinor),
+                'net_income' => $this->formatMinor($netIncomeMinor),
+                'is_profit' => $netIncomeMinor >= 0,
+            ],
+            'notice' => 'قائمة أولية حسب فئات دليل الحسابات؛ التسويات والإغلاقات ودليل الربط المحدد بالإطار لم تُنشأ بعد.',
+        ]);
+    }
+
     public function generalLedger(Request $request)
     {
         $membership = $this->viewer($request);
@@ -136,6 +517,7 @@ class AccountingReportController extends Controller
                 'name_ar' => $account->name_ar,
                 'category' => $account->category,
             ],
+            'header' => $this->reportHeader($companyId),
             'from_date' => $data['from_date'],
             'to_date' => $data['to_date'],
             'opening_debit' => $this->formatMinor(max(0, $openingMinor)),
@@ -279,6 +661,7 @@ class AccountingReportController extends Controller
         return response()->json([
             'from_date' => $data['from_date'],
             'to_date' => $data['to_date'],
+            'header' => $this->reportHeader($companyId),
             'accounts' => $rows,
             'totals' => [
                 'opening_debit' => $this->formatMinor($grandOpeningDebitMinor),
@@ -289,6 +672,100 @@ class AccountingReportController extends Controller
                 'closing_credit' => $this->formatMinor($grandClosingCreditMinor),
                 'is_balanced' => $grandClosingDebitMinor === $grandClosingCreditMinor,
             ],
+        ]);
+    }
+
+    private function assertFormat(string $format): void
+    {
+        abort_unless(in_array($format, ['xlsx', 'pdf'], true), 404);
+    }
+
+    private function reportHeader(string $companyId): array
+    {
+        $company = Company::query()->find($companyId);
+        $settings = app(SystemSettingsService::class)->reportBranding();
+        $logoPath = $settings['logo_path'] ?? null;
+        $logoId = $settings['settings']['branding.print_logo'] ?? ($settings['settings']['branding.logo'] ?? null);
+
+        return [
+            'company' => $company ? [
+                'legal_name' => $company->legal_name ?: null,
+                'trade_name' => $company->trade_name ?: null,
+                'commercial_registration_number' => $company->commercial_registration_number ?: null,
+                'phone' => $company->phone ?: null,
+                'contact_email' => $company->contact_email ?: null,
+                'address' => $company->address ?: null,
+            ] : [],
+            'logo_path' => $logoPath,
+            'logo_url' => $logoPath && $logoId ? '/api/system/branding/'.$logoId : null,
+            'footer' => $settings['settings']['reports.footer'] ?? '',
+        ];
+    }
+
+    private function downloadReport(
+        string $format,
+        string $title,
+        string $slug,
+        array $header,
+        array $period,
+        array $columns,
+        array $rows,
+        array $totals = [],
+        array $moneyKeys = [],
+        ?array $status = null,
+        ?string $notice = null
+    ) {
+        $filename = $slug.'-'.now()->format('Ymd-His').'.'.$format;
+        if ($format === 'xlsx') {
+            $contents = (new AccountingReportSpreadsheet(
+                $title,
+                $header,
+                $period,
+                $columns,
+                $rows,
+                $totals,
+                array_map(fn ($key) => array_search($key, array_column($columns, 'key'), true) + 1, $moneyKeys)
+            ))->contents();
+
+            return response($contents, 200, [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
+        }
+
+        $html = view('exports.accounting-report-pdf', compact(
+            'title',
+            'header',
+            'period',
+            'columns',
+            'rows',
+            'totals',
+            'moneyKeys',
+            'status',
+            'notice'
+        ))->render();
+        $settings = app(SystemSettingsService::class);
+        $mpdf = new Mpdf([
+            'mode' => 'utf-8',
+            'format' => $settings->get('reports.paper'),
+            'orientation' => 'L',
+            'default_font' => 'dejavusans',
+            'autoScriptToLang' => true,
+            'autoLangToFont' => true,
+            'useOTL' => 0xFF,
+            'useKashida' => 75,
+            'tempDir' => storage_path('framework/cache/mpdf'),
+        ]);
+        $mpdf->SetDirectionality('rtl');
+        $mpdf->SetTitle($title);
+        $mpdf->WriteHTML($html);
+        $contents = $mpdf->Output('', Destination::STRING_RETURN);
+
+        return response($contents, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 

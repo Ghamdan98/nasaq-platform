@@ -32,9 +32,32 @@ export const getAccountingGeneralLedger = (filters) => {
   const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== '' && value != null))
   return request(`/accounting/reports/general-ledger?${query}`)
 }
+export const getAccountingFinancialPosition = asOfDate =>
+  request(`/accounting/reports/financial-position?${new URLSearchParams({ as_of_date: asOfDate })}`)
+export const getAccountingIncomeStatement = (fromDate, toDate) =>
+  request(`/accounting/reports/income-statement?${new URLSearchParams({ from_date: fromDate, to_date: toDate })}`)
+export const downloadAccountingTrialBalance = (fromDate, toDate, format) =>
+  download(`/accounting/reports/trial-balance/export/${format}?${new URLSearchParams({ from_date: fromDate, to_date: toDate })}`)
+export const downloadAccountingGeneralLedger = (filters, format) => {
+  const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== '' && value != null))
+  return download(`/accounting/reports/general-ledger/export/${format}?${query}`)
+}
+export const downloadAccountingFinancialPosition = (asOfDate, format) =>
+  download(`/accounting/reports/financial-position/export/${format}?${new URLSearchParams({ as_of_date: asOfDate })}`)
+export const downloadAccountingIncomeStatement = (fromDate, toDate, format) =>
+  download(`/accounting/reports/income-statement/export/${format}?${new URLSearchParams({ from_date: fromDate, to_date: toDate })}`)
 export const getAccountingOpeningBalances = () => request('/accounting/opening-balances')
 export const createAccountingOpeningBalance = body => request('/accounting/opening-balances', { method: 'POST', body })
 export const applyCommercialChartOfAccountsTemplate = () => request('/accounting/accounts/apply-commercial-template', { method: 'POST', body: {} })
+export const downloadChartOfAccountsTemplate = () => download('/accounting/accounts/import/template')
+export const previewChartOfAccountsImport = (file, replaceExisting = false) => {
+  const body = new FormData()
+  body.append('file', file)
+  body.append('replace_existing', replaceExisting ? '1' : '0')
+  return request('/accounting/accounts/import/preview', { method: 'POST', body })
+}
+export const applyChartOfAccountsImport = preview_token =>
+  request('/accounting/accounts/import/apply', { method: 'POST', body: { preview_token } })
 export const createAccountingAccount = body => request('/accounting/accounts', { method: 'POST', body })
 export const updateAccountingAccount = (id, body) => request(`/accounting/accounts/${id}`, { method: 'PUT', body })
 export const createAccountingFiscalYear = body => request('/accounting/fiscal-years', { method: 'POST', body })
@@ -52,6 +75,7 @@ export const rejectAccountingJournal = (id, body) => request(`/accounting/journa
 export const approveAccountingJournal = id => request(`/accounting/journal-entries/${id}/approve`, { method: 'POST', body: {} })
 export const postAccountingJournal = (id, idempotency_key) => request(`/accounting/journal-entries/${id}/post`, { method: 'POST', body: { idempotency_key } })
 export const requestAccountingJournalReversal = (id, body) => request(`/accounting/journal-entries/${id}/reverse`, { method: 'POST', body })
+export const downloadAccountingJournalPdf = id => download(`/accounting/journal-entries/${encodeURIComponent(id)}/export/pdf`)
 export const companyMembers = () => request('/company/members')
 export const eligibleCompanyUsers = () => request('/company/members/eligible-users')
 export const addCompanyMember = body => request('/company/members', { method: 'POST', body })
@@ -104,6 +128,7 @@ async function request(path, { method = 'GET', body, token = authToken() } = {})
     const error = new Error(buildError(payload))
     error.status = response.status
     error.errors = payload.errors || {}
+    error.details = payload.issues || []
     throw error
   }
 

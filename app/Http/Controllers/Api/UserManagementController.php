@@ -124,6 +124,32 @@ class UserManagementController extends Controller
             $user->fill($this->attributes($data, $user));
             $invalidate = $user->isDirty(['password', 'email', 'role', 'status', 'permissions_json', 'denied_permissions_json']);
             $user->save();
+            $globalRoleChanged = $before['role'] !== $data['role'];
+            if ($globalRoleChanged) {
+                $allowedMembershipRole = match ($data['role']) {
+                    'admin' => 'owner',
+                    'reviewer' => 'reviewer',
+                    'hr' => 'hr',
+                    default => 'member',
+                };
+
+                foreach ($user->companyMemberships()->where('status', 'active')->where('role', '!=', 'owner')->get() as $membership) {
+                    $membership->forceFill([
+                        'role' => $allowedMembershipRole,
+                        'permissions_json' => [],
+                    ])->save();
+                }
+            } else {
+                $selected = $data['role'] === 'admin'
+                    ? UserPermissions::defaults('admin')
+                    : ($data['permissions'] ?? UserPermissions::defaults($data['role']));
+
+                foreach ($user->companyMemberships()->where('status', 'active')->get() as $membership) {
+                    $membership->forceFill([
+                        'permissions_json' => array_values(array_unique($selected)),
+                    ])->save();
+                }
+            }
             if ($invalidate) {
                 $user->tokens()->delete();
                 DB::table('sessions')->where('user_id', $user->id)->delete();

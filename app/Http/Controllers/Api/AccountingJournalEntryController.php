@@ -10,10 +10,13 @@ use App\Models\Company;
 use App\Models\CompanyMembership;
 use App\Services\Accounting\AccountingJournalEntryValidator;
 use App\Services\Accounting\AccountingJournalWorkflowService;
+use App\Services\SystemSettingsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
+use Mpdf\Mpdf;
+use Mpdf\Output\Destination;
 
 class AccountingJournalEntryController extends Controller
 {
@@ -57,6 +60,62 @@ class AccountingJournalEntryController extends Controller
             ->findOrFail($entryId);
 
         return response()->json(['entry' => $this->details($entry)])->header('Cache-Control', 'no-store');
+    }
+
+    public function exportPdf(Request $request, string $entryId)
+    {
+        $membership = $this->viewer($request);
+        $entry = AccountingJournalEntry::query()
+            ->where('company_id', $membership->company_id)
+            ->with([
+                'period:id,company_id,name,starts_on,ends_on,is_open',
+                'lines.account:id,company_id,code,name_ar',
+                'statusHistory.changedBy:id,name',
+                'reversalOf:id,company_id,entry_number,description,status',
+                'postedReversal:id,company_id,posted_reversal_of_id,entry_number,description,status',
+                'reversalAttempts:id,company_id,reversal_of_id,entry_number,description,status,reversal_reason,created_at',
+                'createdBy:id,name',
+                'postedBy:id,name',
+            ])
+            ->findOrFail($entryId);
+
+        $entryData = $this->details($entry);
+        $statusLabels = [
+            'draft' => 'مسودة',
+            'returned' => 'معاد للتعديل',
+            'pending_review' => 'مرسل للمراجعة',
+            'rejected' => 'مرفوض',
+            'approved' => 'معتمد',
+            'posted' => 'مرحّل',
+            'cancelled' => 'ملغاة',
+        ];
+        $entryData['status_label'] = $statusLabels[$entryData['status']] ?? $entryData['status'];
+        $header = $this->journalHeader($membership->company_id);
+        $html = view('exports.accounting-journal-pdf', compact('entryData', 'header'))->with('entry', $entryData)->render();
+
+        $settings = app(SystemSettingsService::class);
+        $mpdf = new Mpdf([
+            'mode' => 'utf-8',
+            'format' => $settings->get('reports.paper'),
+            'orientation' => 'portrait',
+            'default_font' => 'dejavusans',
+            'autoScriptToLang' => true,
+            'autoLangToFont' => true,
+            'useOTL' => 0xFF,
+            'useKashida' => 75,
+            'tempDir' => storage_path('framework/cache/mpdf'),
+        ]);
+        $mpdf->SetDirectionality('rtl');
+        $mpdf->SetTitle('القيد اليومي '.($entryData['entry_number'] ?? $entryData['id']));
+        $mpdf->WriteHTML($html);
+        $contents = $mpdf->Output('', Destination::STRING_RETURN);
+        $filename = 'journal-entry-'.($entryData['entry_number'] ?: $entryData['id']).'.pdf';
+
+        return response($contents, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function store(Request $request)
@@ -450,11 +509,14 @@ class AccountingJournalEntryController extends Controller
 
         return [
             'id' => $entry->getKey(),
+            'header' => $this->journalHeader($entry->company_id),
             'period_id' => $entry->period_id,
             'period' => [
                 'id' => $entry->period->getKey(),
                 'name' => $entry->period->name,
                 'is_open' => $entry->period->is_open,
+                'starts_on' => $entry->period->starts_on?->toDateString(),
+                'ends_on' => $entry->period->ends_on?->toDateString(),
             ],
             'entry_date' => $entry->entry_date->toDateString(),
             'description' => $entry->description,
@@ -537,6 +599,27 @@ class AccountingJournalEntryController extends Controller
                     ? 'debit'
                     : ($creditMinor > $debitMinor ? 'credit' : null),
             ],
+        ];
+    }
+
+    private function journalHeader(string $companyId): array
+    {
+        $company = Company::query()->find($companyId);
+        $branding = app(SystemSettingsService::class)->reportBranding();
+        $logoId = $branding['settings']['branding.print_logo'] ?? ($branding['settings']['branding.logo'] ?? null);
+
+        return [
+            'company' => $company ? [
+                'legal_name' => $company->legal_name ?: null,
+                'trade_name' => $company->trade_name ?: null,
+                'commercial_registration_number' => $company->commercial_registration_number ?: null,
+                'phone' => $company->phone ?: null,
+                'contact_email' => $company->contact_email ?: null,
+                'address' => $company->address ?: null,
+            ] : [],
+            'logo_path' => $branding['logo_path'] ?? null,
+            'logo_url' => ! empty($branding['logo_path']) && $logoId ? '/api/system/branding/'.$logoId : null,
+            'footer' => $branding['settings']['reports.footer'] ?? '',
         ];
     }
 
