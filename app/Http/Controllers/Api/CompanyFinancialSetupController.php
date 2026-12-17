@@ -3,10 +3,14 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AccountingAccount;
+use App\Models\AccountingFiscalYear;
+use App\Models\AccountingPeriod;
 use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\CompanyFinancialSetupVersion;
 use App\Models\CompanyMembership;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -66,16 +70,28 @@ class CompanyFinancialSetupController extends Controller
             ->orderByDesc('version')
             ->first();
 
+        $accountCount = AccountingAccount::query()->where('company_id', $membership->company_id)->count();
+        $yearCount = AccountingFiscalYear::query()->where('company_id', $membership->company_id)->count();
+        $periodCount = AccountingPeriod::query()->where('company_id', $membership->company_id)->count();
+
         return response()->json([
             'setup' => $setup ? $this->payload($setup) : null,
             'recommendations' => $this->recommendations(),
             'capabilities' => [
-                'ledger' => 'not_available',
-                'chart_of_accounts' => 'in_preparation',
-                'opening_balances' => 'not_available',
+                'ledger' => $setup?->status === 'approved' && $accountCount > 0 && $yearCount > 0 ? 'available' : 'not_ready',
+                'chart_of_accounts' => $accountCount > 0 ? 'ready' : 'in_preparation',
+                'opening_balances' => $setup?->status === 'approved'
+                    && $setup->opening_balance_approach === 'trial_balance'
+                    && $accountCount > 0
+                    && $yearCount > 0
+                        ? 'ready'
+                        : 'not_ready',
                 'tax_calculation' => 'not_available',
                 'electronic_invoicing' => 'not_available',
-                'can_start_posting' => false,
+                'can_start_posting' => $setup?->status === 'approved' && $accountCount > 0 && $yearCount > 0,
+                'account_count' => $accountCount,
+                'fiscal_year_count' => $yearCount,
+                'period_count' => $periodCount,
             ],
         ]);
     }
@@ -234,12 +250,20 @@ class CompanyFinancialSetupController extends Controller
             $setup->approved_by = $request->user()->getKey();
             $setup->approved_at = now();
             $setup->effective_from = $setup->fiscal_year_start;
+            $accountCount = AccountingAccount::query()->where('company_id', $setup->company_id)->count();
+            $setup->chart_setup_status = $accountCount > 0 ? 'ready' : 'in_preparation';
             $setup->save();
+
+            $generatedPeriods = $accountCount > 0
+                ? $this->ensureFiscalYearAndPeriods($setup)
+                : [];
 
             $this->audit($request, $setup->company, $setup, 'company_financial_setup_approved', null, [
                 'version' => $setup->version,
                 'revision' => $setup->revision,
                 'effective_from' => $setup->effective_from?->toDateString(),
+                'chart_setup_status' => $setup->chart_setup_status,
+                'generated_fiscal_periods' => $generatedPeriods,
             ]);
 
             return $setup;
@@ -297,10 +321,87 @@ class CompanyFinancialSetupController extends Controller
         if ($setup->accounting_basis === 'unknown') {
             $errors['accounting_basis'][] = 'حدد أساس التسجيل أو اترك الإعداد مسودة حتى يحسمه المسؤول المالي.';
         }
+        if (! in_array($setup->opening_balance_approach, ['new_start', 'trial_balance', 'detailed'], true)) {
+            $errors['opening_balance_approach'][] = 'حدد طريقة الأرصدة الافتتاحية قبل اعتماد التهيئة.';
+        }
+        if ($setup->opening_balance_approach !== 'trial_balance') {
+            $errors['opening_balance_approach'][] = 'يدعم الإصدار الحالي إدخال الأرصدة الافتتاحية بميزان مراجعة فقط.';
+        }
+        if (! AccountingAccount::query()->where('company_id', $setup->company_id)->exists()) {
+            $errors['chart_setup_status'][] = 'اعتمد دليل حسابات واحدًا على الأقل قبل اعتماد التهيئة المالية.';
+        }
 
         if ($errors !== []) {
             throw ValidationException::withMessages($errors);
         }
+    }
+
+    private function ensureFiscalYearAndPeriods(CompanyFinancialSetupVersion $setup): int
+    {
+        if (! $setup->fiscal_year_start || ! $setup->fiscal_year_end) {
+            return 0;
+        }
+
+        $start = $setup->fiscal_year_start->toDateString();
+        $end = $setup->fiscal_year_end->toDateString();
+        $year = AccountingFiscalYear::query()
+            ->where('company_id', $setup->company_id)
+            ->where('starts_on', $start)
+            ->where('ends_on', $end)
+            ->first();
+
+        if (! $year) {
+            $year = AccountingFiscalYear::create([
+                'company_id' => $setup->company_id,
+                'name' => 'السنة المالية '.$setup->fiscal_year_start->format('Y'),
+                'starts_on' => $start,
+                'ends_on' => $end,
+            ]);
+        }
+
+        if ($year->periods()->exists()) {
+            return $year->periods()->count();
+        }
+
+        $cursor = CarbonImmutable::parse($start);
+        $yearEnd = CarbonImmutable::parse($end);
+        $created = 0;
+        $periodIndex = 1;
+
+        while ($cursor->lte($yearEnd)) {
+            $periodEnd = match ($setup->period_frequency) {
+                'monthly' => $cursor->endOfMonth(),
+                'quarterly' => $cursor->addMonths(3)->subDay(),
+                'annual' => $yearEnd,
+                default => $yearEnd,
+            };
+            if ($periodEnd->gt($yearEnd)) {
+                $periodEnd = $yearEnd;
+            }
+
+            AccountingPeriod::create([
+                'company_id' => $setup->company_id,
+                'fiscal_year_id' => $year->getKey(),
+                'name' => match ($setup->period_frequency) {
+                    'monthly' => 'فترة '.$periodIndex,
+                    'quarterly' => 'ربع '.$periodIndex,
+                    'annual' => 'السنة المالية',
+                    default => 'الفترة '.$periodIndex,
+                },
+                'starts_on' => $cursor->toDateString(),
+                'ends_on' => $periodEnd->toDateString(),
+                'is_open' => true,
+            ]);
+            $created++;
+            $periodIndex++;
+
+            if ($setup->period_frequency === 'custom') {
+                break;
+            }
+            $cursor = $periodEnd->addDay();
+        }
+
+        return $created;
     }
 
     private function assertDateRange(CompanyFinancialSetupVersion $setup, array $changes): void
@@ -430,8 +531,23 @@ class CompanyFinancialSetupController extends Controller
         } elseif (($setup->decision_states['accounting_basis'] ?? null) === 'verification_required') {
             $blockingReasons[] = 'accounting_basis_verification_required';
         }
-        $blockingReasons[] = 'general_ledger_not_available';
-        $blockingReasons[] = 'chart_of_accounts_not_available';
+        $accountCount = AccountingAccount::query()->where('company_id', $setup->company_id)->count();
+        $yearCount = AccountingFiscalYear::query()->where('company_id', $setup->company_id)->count();
+        $periodCount = AccountingPeriod::query()->where('company_id', $setup->company_id)->count();
+        if ($accountCount === 0) {
+            $blockingReasons[] = 'chart_of_accounts_not_available';
+        }
+        if ($yearCount === 0 || $periodCount === 0) {
+            $blockingReasons[] = 'fiscal_periods_not_ready';
+        }
+        if ($setup->opening_balance_approach !== 'trial_balance') {
+            $blockingReasons[] = 'opening_balance_trial_balance_required';
+        }
+        $canStartPosting = $setup->status === 'approved'
+            && $accountCount > 0
+            && $yearCount > 0
+            && $periodCount > 0
+            && $setup->opening_balance_approach === 'trial_balance';
 
         $values = $setup->only([
             'id',
@@ -471,7 +587,7 @@ class CompanyFinancialSetupController extends Controller
             ...$values,
             'readiness' => [
                 'setup_approved' => $setup->status === 'approved',
-                'can_start_posting' => false,
+                'can_start_posting' => $canStartPosting,
                 'blocking_reasons' => array_values(array_unique($blockingReasons)),
                 'tax_transactions_available' => false,
             ],

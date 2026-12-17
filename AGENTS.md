@@ -1,9 +1,25 @@
 # Project instructions
 
-Before changing code, read `README.md` and `docs/WORKLOG.md`, then inspect `git status` and the relevant diff. Treat the work log as the shared record of the current goal, accepted decisions, completed work, and next step across devices and assistants.
+## Before work
 
-Preserve existing user changes. Do not silently replan, broaden scope, or reverse an accepted decision. If the work log is incomplete or conflicts with the code, stop before dependent changes and ask the user to resolve the specific uncertainty.
+- Read `README.md`, `docs/WORKLOG.md`, `docs/CURRENT_TASK.md`, `docs/DEVELOPMENT_STATUS.md`, and `docs/PROJECT_OVERVIEW.md`. Read the relevant module documentation before changing that module.
+- Treat the work log and project status documents as handoff context, not a substitute for inspecting the current code.
+- Inspect `git status`, the relevant diffs, and actual implementation before deciding on changes.
+- Preserve existing user changes. Do not silently replan, broaden scope, reverse an accepted decision, or attribute pre-existing changes to the current task.
+- If project records conflict in a way that blocks the requested work, pause before dependent changes and ask about the specific uncertainty. Label inferences as unconfirmed.
 
-When a material decision is made, a milestone is completed, or the next step changes, update `docs/WORKLOG.md` in the same change set. Record decisions and their reasons, implementation status, verification performed and results, remaining risks, and one concrete next action. Mark inferred details as unconfirmed; never present guesses as user-approved decisions.
+## Implementation
 
-Keep credentials, `.env` values, personal data, and machine-specific state out of tracked files. Do not commit or push unless the user explicitly requests it.
+- Preserve the existing architecture unless a documented reason supports a change.
+- Explain and validate accounting rule changes with the appropriate owner or specialist; do not invent accounting policy.
+- Do not remove existing functionality because its name or current product identity differs from the target.
+- Do not modify a production database or real data, or run migrations or seeders against them.
+- For broad changes, split work into small tasks, add tests for new behavior, and run relevant checks safely. Do not claim completion without checking the required workflow.
+- Keep credentials, `.env` values, personal data, and machine-specific state out of tracked files.
+- Do not commit, push, or perform destructive or irreversible actions without explicit authorization.
+
+## Handoff records
+
+- Update `docs/WORKLOG.md` in the same change set when a material decision, milestone, or next step changes. Record the reason, implementation status, verification and results, remaining risks, and one concrete next action.
+- After a task, update `docs/DEVELOPMENT_STATUS.md`, `docs/CURRENT_TASK.md`, and `docs/TESTING.md`; record decisions in `docs/DECISIONS.md` and issues in `docs/KNOWN_ISSUES.md` as applicable. Do not overwrite unrelated or unconfirmed project history.
+- GitHub Copilot also reads `.github/copilot-instructions.md`. `CLAUDE.md` points to this file.
