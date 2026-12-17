@@ -175,7 +175,9 @@ export default function FinancialSetupPage({ onNavigate }) {
       revision: setup.revision,
       confirmation: true,
     }))
-    if (result) setMessage('اعتمدت نسخة الإعداد المالي. دفتر الأستاذ والترحيل ما زالا غير متاحين.')
+    if (result) setMessage(result.setup?.readiness?.can_start_posting
+      ? 'اعتمدت نسخة الإعداد المالي وأُعدّت السنة والفترات. الآن أصبح إنشاء القيود والترحيل متاحًا وفق صلاحيات الحساب.'
+      : 'اعتمدت نسخة الإعداد المالي، لكن يلزم استكمال دليل الحسابات والسنة والفترات قبل الترحيل.')
   }
 
   if (loading) return <p className="system-panel" role="status">جارٍ تحميل الإعداد المالي…</p>
@@ -200,7 +202,7 @@ export default function FinancialSetupPage({ onNavigate }) {
           {setup && <span className="system-preview">الإصدار {setup.version}.{setup.revision} — {STATUS_LABELS[setup.status] || setup.status}</span>}
         </div>
         <p>إعدادات خاصة بالمنشأة، منفصلة عن إعدادات المطور وتفضيلات المستخدم. يمكنك حفظ التقدم والعودة إليه.</p>
-        <p className="system-alert">هذه الصفحة تهيئ متطلبات مستقبلية فقط؛ لا تنشئ دليل حسابات أو قيودًا أو أرصدة افتتاحية، ولا تفعّل الضرائب أو الفوترة.</p>
+        <p className="system-alert">اعتماد الإعداد المالي لا ينشئ قيودًا أو أرصدة، لكنه يُفعل التحقق من الدليل والسنة والفترات ويوجه الأرصدة الافتتاحية إلى مسار ميزان المراجعة.</p>
         {error && <p className="system-alert system-error" role="alert">{error}</p>}
         {message && <p className="system-alert" role="status">{message}</p>}
       </header>
@@ -265,7 +267,7 @@ export default function FinancialSetupPage({ onNavigate }) {
 
       <section className="system-panel system-stack">
         <h2 className="text-lg font-bold">2. خطة الدليل والقيود والأرصدة</h2>
-        <p className="system-alert">حالة هذه الوظائف «قيد التجهيز». الاختيارات أدناه توثق تفضيلًا فقط؛ لا تنشئ حسابات أو قيودًا أو أرصدة.</p>
+        <p className="system-alert">الاختيارات أدناه تحدد طريقة الإعداد. عند الاعتماد، يُنشأ سنة مالية وفترات وفق دوريتهما إذا كان الدليل جاهزًا، ولا تُنشأ قيود أو أرصدة تلقائيًا.</p>
         <div className="system-grid">
           <label className="system-label">طريقة إعداد الدليل لاحقًا
             <select className="system-input" value={form.chart_setup_mode} disabled={!canManage || busy} onChange={event => setField('chart_setup_mode', event.target.value)}>
@@ -335,7 +337,19 @@ export default function FinancialSetupPage({ onNavigate }) {
           </dl>
           {dirty && <p className="system-alert">هناك تغييرات غير محفوظة. احفظها قبل المراجعة أو الاعتماد.</p>}
           <ul className="list-disc space-y-1 pr-6">
-            {(setup?.readiness?.blocking_reasons || ['general_ledger_not_available', 'chart_of_accounts_not_available']).map(reason => <li key={reason}>{reason === 'general_ledger_not_available' ? 'دفتر الأستاذ والترحيل غير منفذين بعد.' : reason === 'chart_of_accounts_not_available' ? 'إدارة الحسابات الفعلية قيد التجهيز.' : reason === 'reporting_framework_unknown' ? 'إطار التقارير غير محسوم.' : reason === 'accounting_basis_unknown' ? 'أساس التسجيل غير محسوم.' : 'يلزم اعتماد الإعداد المالي.'}</li>)}
+            {(setup?.readiness?.blocking_reasons || ['financial_setup_not_approved', 'chart_of_accounts_not_available']).map(reason => <li key={reason}>
+              {reason === 'chart_of_accounts_not_available'
+                ? 'لا يوجد دليل حسابات جاهز.'
+                : reason === 'fiscal_periods_not_ready'
+                  ? 'السنة المالية أو فتراتها غير جاهزة.'
+                  : reason === 'opening_balance_trial_balance_required'
+                    ? 'يجب اعتماد خطة الأرصدة الافتتاحية كميزان مراجعة.'
+                    : reason === 'reporting_framework_unknown'
+                      ? 'إطار التقارير غير محسوم.'
+                      : reason === 'accounting_basis_unknown'
+                        ? 'أساس التسجيل غير محسوم.'
+                        : 'يلزم اعتماد الإعداد المالي.'}
+            </li>)}
           </ul>
           <p className="system-alert">اعتماد هذا الإصدار يعني اعتماد بيانات التهيئة فقط؛ لا يعني أن المنشأة جاهزة لبدء الترحيل المحاسبي.</p>
           {canManage && <button type="button" className="system-button system-button-primary" disabled={busy || !dirty} onClick={saveDraft}>حفظ المسودة</button>}

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AccountingAccount;
 use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\CompanyFinancialSetupVersion;
@@ -46,7 +47,7 @@ class CompanyFinancialSetupTest extends TestCase
             ->assertJsonPath('recommendations.base_currency.value', 'SAR')
             ->assertJsonPath('recommendations.accounting_basis.value', 'accrual')
             ->assertJsonPath('capabilities.can_start_posting', false)
-            ->assertJsonPath('capabilities.ledger', 'not_available');
+            ->assertJsonPath('capabilities.ledger', 'not_ready');
 
         $this->assertDatabaseCount('company_financial_setup_versions', 0);
 
@@ -139,6 +140,14 @@ class CompanyFinancialSetupTest extends TestCase
     public function test_review_and_approval_are_separate_and_approved_setup_creates_a_new_version(): void
     {
         [$company, $owner, $ownerToken] = $this->companyWithMember();
+        AccountingAccount::create([
+            'company_id' => $company->id,
+            'code' => '1000',
+            'name_ar' => 'الصندوق',
+            'category' => 'asset',
+            'is_group' => false,
+            'is_active' => true,
+        ]);
         $reviewer = User::factory()->create(['role' => 'reviewer', 'status' => 'active']);
         CompanyMembership::create([
             'company_id' => $company->id,
@@ -150,7 +159,11 @@ class CompanyFinancialSetupTest extends TestCase
         $reviewerToken->accessToken->forceFill(['company_id' => $company->id])->save();
 
         $this->withToken($ownerToken)
-            ->putJson('/api/company/financial-setup/draft', ['accounting_basis' => 'accrual'])
+            ->putJson('/api/company/financial-setup/draft', [
+                'accounting_basis' => 'accrual',
+                'opening_balance_approach' => 'trial_balance',
+                'period_frequency' => 'monthly',
+            ])
             ->assertOk()
             ->assertJsonPath('setup.version', 1);
 
@@ -170,7 +183,10 @@ class CompanyFinancialSetupTest extends TestCase
             ])
             ->assertOk()
             ->assertJsonPath('setup.status', 'approved')
-            ->assertJsonPath('setup.readiness.can_start_posting', false);
+            ->assertJsonPath('setup.readiness.can_start_posting', true);
+
+        $this->assertDatabaseCount('accounting_fiscal_years', 1);
+        $this->assertDatabaseCount('accounting_periods', 12);
 
         $this->withToken($ownerToken)
             ->putJson('/api/company/financial-setup/draft', [
