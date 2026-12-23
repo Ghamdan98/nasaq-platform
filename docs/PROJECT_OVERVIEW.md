@@ -24,7 +24,7 @@
 - PHP `^8.2` وLaravel `^12.0`؛ بيئة الفحص شغلت PHP 8.2.12 وLaravel 12.70.0.
 - React 19 وVite 8 في `frontend/`، مع حزم Tailwind وLucide.
 - Sanctum للمصادقة عبر API.
-- migrations تدعم SQLite من إعداد الاختبارات، ويعرض `.env.example` SQLite كافتراضي. إعداد الاتصال الفعلي لم يُقرأ أو يُتحقق منه.
+- PostgreSQL هو محرك الاتصال الافتراضي للتطوير والاختبارات (`nasaq_dev` و`nasaq_test`) وفق طلب المستخدم؛ يجري التحقق على قاعدة محلية معزولة، ولا يعني ذلك اعتماد محرك الإنتاج. تحتفظ الخدمة بقراءة نسخ SQLite القديمة.
 - PHPUnit 11 للاختبارات؛ Playwright لاختبارات واجهة المتصفح.
 - مكتبات تصدير Excel وPDF تشمل Laravel Excel وmPDF.
 

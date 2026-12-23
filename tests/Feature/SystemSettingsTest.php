@@ -53,9 +53,15 @@ class SystemSettingsTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'system_settings_updated', 'user_id' => $this->developer->id]);
     }
 
-    public function test_admin_hr_reviewer_cannot_use_developer_api_even_with_forged_permission(): void
+    public function test_system_admin_can_use_developer_api_while_hr_and_reviewer_cannot(): void
     {
-        foreach (['admin', 'hr', 'reviewer'] as $role) {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin, 'sanctum');
+        $this->assertTrue($admin->hasPermission('manage-system-settings'));
+        $this->assertContains('manage-system-settings', $admin->effectivePermissions());
+        $this->getJson('/api/developer/settings')->assertOk();
+
+        foreach (['hr', 'reviewer'] as $role) {
             $user = User::factory()->create(['role' => $role, 'permissions_json' => ['manage-system-settings']]);
             $this->actingAs($user, 'sanctum');
             $this->assertFalse($user->hasPermission('manage-system-settings'));

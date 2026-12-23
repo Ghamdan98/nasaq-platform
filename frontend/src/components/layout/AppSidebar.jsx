@@ -22,7 +22,7 @@ const JOURNAL_PERMISSIONS = ['view_accounting_journals', 'manage_accounting_jour
 function getNavigationModules(user) {
   const isApplicationUser = user?.role !== 'developer'
   const hasAnyPermission = permissions => user?.effective_permissions?.some(permission => permissions.includes(permission))
-  const canDevelop = user?.role === 'developer' && user.effective_permissions?.includes('manage-system-settings')
+  const canDevelop = ['admin', 'developer'].includes(user?.role) && user.effective_permissions?.includes('manage-system-settings')
 
   const modules = [
     {

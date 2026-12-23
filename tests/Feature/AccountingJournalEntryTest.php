@@ -473,11 +473,11 @@ class AccountingJournalEntryTest extends TestCase
         }
         $this->actingAs($this->owner, 'sanctum');
 
-        DB::unprepared("CREATE TRIGGER accounting_test_fail_ledger BEFORE INSERT ON accounting_ledger_lines BEGIN SELECT RAISE(ABORT, 'forced ledger failure'); END");
+        $this->installLedgerFailureTrigger();
         $this->postJson('/api/accounting/journal-entries/'.$first['id'].'/post', [
             'idempotency_key' => 'ATOMIC-POST-1',
         ])->assertServerError();
-        DB::unprepared('DROP TRIGGER accounting_test_fail_ledger');
+        $this->removeLedgerFailureTrigger();
         $this->assertDatabaseHas('accounting_journal_entries', [
             'id' => $first['id'],
             'status' => 'approved',
@@ -511,7 +511,9 @@ class AccountingJournalEntryTest extends TestCase
         $this->assertDatabaseCount('accounting_journal_entry_status_history', 8);
 
         try {
-            AccountingJournalEntry::query()->whereKey($second['id'])->update(['entry_number' => 1]);
+            DB::transaction(function () use ($second): void {
+                AccountingJournalEntry::query()->whereKey($second['id'])->update(['entry_number' => 1]);
+            });
             $this->fail('The database must reject duplicate final numbers in one period.');
         } catch (QueryException) {
             $this->assertDatabaseHas('accounting_journal_entries', [
@@ -711,5 +713,39 @@ class AccountingJournalEntryTest extends TestCase
                 ],
             ],
         ];
+    }
+
+    private function installLedgerFailureTrigger(): void
+    {
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            DB::unprepared(<<<'SQL'
+                CREATE OR REPLACE FUNCTION accounting_test_fail_ledger_fn()
+                RETURNS trigger
+                LANGUAGE plpgsql
+                AS $$
+                BEGIN
+                    RAISE EXCEPTION 'forced ledger failure';
+                    RETURN NEW;
+                END;
+                $$
+                SQL);
+            DB::unprepared('CREATE TRIGGER accounting_test_fail_ledger BEFORE INSERT ON accounting_ledger_lines FOR EACH ROW EXECUTE FUNCTION accounting_test_fail_ledger_fn()');
+
+            return;
+        }
+
+        DB::unprepared("CREATE TRIGGER accounting_test_fail_ledger BEFORE INSERT ON accounting_ledger_lines BEGIN SELECT RAISE(ABORT, 'forced ledger failure'); END");
+    }
+
+    private function removeLedgerFailureTrigger(): void
+    {
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            DB::unprepared('DROP TRIGGER accounting_test_fail_ledger ON accounting_ledger_lines');
+            DB::unprepared('DROP FUNCTION accounting_test_fail_ledger_fn()');
+
+            return;
+        }
+
+        DB::unprepared('DROP TRIGGER accounting_test_fail_ledger');
     }
 }

@@ -6,19 +6,35 @@ This repository contains application source, migrations, tests and documentation
 
 For a **new local installation** (PowerShell, PHP 8.2+, Composer and a Node.js version supported by Vite):
 
-On Windows, the setup script selects a compatible PHP installation and enables bundled GD, ZIP, SQLite and Sodium extensions for this project. It preserves an existing `.env` and database. Set `NASAQ_PHP` to your PHP executable if it is not on PATH or in `C:\php84`.
+On Windows, the setup script selects a compatible PHP installation and enables bundled GD, ZIP, PostgreSQL PDO, and Sodium extensions for this project. PostgreSQL must be installed and running. `pdo_sqlite` is optional and is used only to inspect legacy SQLite backup archives. The script preserves an existing `.env` and database. Set `NASAQ_PHP` to your PHP executable if it is not on PATH or in `C:\php84`.
+
+Before setup on a new installation, ask the PostgreSQL administrator to create an application role and separate development/test databases. For example, connect with `psql -U postgres -h 127.0.0.1` and run the following with a newly chosen password:
+
+```sql
+CREATE ROLE nasaq_app LOGIN PASSWORD 'choose-a-strong-local-password';
+CREATE DATABASE nasaq_dev OWNER nasaq_app;
+CREATE DATABASE nasaq_test OWNER nasaq_app;
+```
+
+Create the local environment file and set the password before running setup:
+
+```powershell
+Copy-Item .env.example .env
+notepad .env
+```
+
+Set `DB_PASSWORD` there. Tests always target `nasaq_test`, which is disposable and must not contain application data.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/setup-local.ps1
 ```
 
-Add `-Seed` for sample development accounts. For manual installation, first open PowerShell with `-ExecutionPolicy Bypass` and run `. ./scripts/php-runtime.ps1` to select the same runtime, then:
+Add `-Seed` for sample development accounts. For manual installation, first open PowerShell with `-ExecutionPolicy Bypass` and run `. ./scripts/php-runtime.ps1` to select the same runtime. Set the PostgreSQL connection in `.env` (the example file defaults to `nasaq_dev`), then:
 
 ```powershell
 composer install
-Copy-Item .env.example .env
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 php artisan key:generate
-New-Item -ItemType File database/database.sqlite
 php artisan migrate
 ```
 
@@ -40,7 +56,7 @@ Open `http://127.0.0.1:5173`. Developer settings accounts are created interactiv
 
 `BUSINESS_TIMEZONE` defaults to `Asia/Riyadh` for validating financial transaction and payment dates. Stored timestamps continue to use UTC; display timezone settings do not change the financial business day.
 
-Validation: `php artisan test` from the root; `npm run build` and `npm run lint` from `frontend`. Browser integration tests require their isolated test fixtures and services; see `frontend/e2e/README.md`.
+Validation: from PowerShell opened with `-ExecutionPolicy Bypass`, load `. ./scripts/php-runtime.ps1` and run `php artisan test` from the root; the suite uses PostgreSQL `nasaq_test`. Run `npm run build` and `npm run lint` from `frontend`. Browser integration tests require their isolated PostgreSQL fixtures and services; see `frontend/e2e/README.md`.
 
 A professional Laravel 12 + React project for simulating and calculating employee final settlements according to Saudi labor requirements.
 
@@ -48,7 +64,7 @@ A professional Laravel 12 + React project for simulating and calculating employe
 
 - Laravel 12 backend API for all legal and accounting logic
 - React frontend for form entry, interaction, and result presentation
-- MySQL-ready schema for employees, contracts, salary components, rules, settlements, and audit logs
+- PostgreSQL-backed schema for employees, contracts, salary components, rules, settlements, and audit logs
 - Role-based access for admin, hr, and reviewer users
 - Sanctum-based authentication for API access
 

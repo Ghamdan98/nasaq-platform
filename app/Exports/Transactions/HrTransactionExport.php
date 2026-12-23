@@ -93,6 +93,7 @@ class HrTransactionExport implements WithMultipleSheets
 
     private function itemRows(Collection $items): array
     {
+        $items = $items->sortBy('id')->values();
         $rows = [['#', 'البند', 'الكمية', 'المعدل', 'طريقة الحساب', 'القيمة المحسوبة', 'القيمة المعتمدة', 'الفرق', 'معدل يدوياً؟', 'سبب التعديل', 'الحالة']];
         foreach ($items as $index => $item) {
             $rows[] = [
@@ -117,6 +118,7 @@ class HrTransactionExport implements WithMultipleSheets
 
     private function deductionRows(Collection $deductions): array
     {
+        $deductions = $deductions->sortBy('id')->values();
         $rows = [['#', 'البند', 'الكمية', 'المعدل', 'القيمة المحسوبة', 'القيمة المعتمدة', 'الفرق', 'معدل يدوياً؟', 'سبب التعديل', 'سبب البند']];
         foreach ($deductions as $index => $item) {
             $rows[] = [

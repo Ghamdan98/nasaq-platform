@@ -6,7 +6,7 @@
 
 ## نتيجة تحليل المشروع
 
-- الخلفية Laravel 12 وPHP، والمصادقة Sanctum. قاعدة التشغيل المحلية SQLite؛ المخطط يدعم MySQL.
+- الخلفية Laravel 12 وPHP، والمصادقة Sanctum. PostgreSQL هو محرك التشغيل المحلي الافتراضي؛ الإشارة إلى SQLite في سجل الهجرات والنسخ هنا تاريخية.
 - الواجهة React 19 وVite 8 وTailwind، عربية RTL.
 - يوجد أصلًا جدول `employees` مرتبط بـ`contracts` و`salary_components` و`settlements` و`hr_transactions`؛ أُعيد استخدامه.
 - توجد أدوار مدير وموارد بشرية ومراجع، وصلاحيات للمعاملات عبر User/Gate.

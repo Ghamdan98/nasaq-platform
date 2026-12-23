@@ -87,3 +87,6 @@ node node_modules/vite/bin/vite.js build --configLoader native
 مشغل PHP المحلي يضبط upload_tmp_dir داخل `storage/framework/upload-tmp` ويكتب تحذيرات PHP في السجل بدل تلويث JSON. هذا يحل تحذير XAMPP عند عدم قدرة عملية التطوير على الكتابة في مجلد XAMPP المؤقت. لا يعدل php.ini العام، ولا يجعل إعدادات PHP السرية قابلة للتغيير من اللوحة. في الإنتاج استخدم PHP-FPM/Apache مع مجلد رفع قابل للكتابة وإيقاف عرض أخطاء PHP للعميل.
 
 قبل الترحيل حُفظت نسخة كاملة مجربة الاستعادة: `storage/app/backups/settlement-20261022-103221-4bc423d8a577.zip`.
+# System administrator access update (18 December 2026)
+
+The active `admin` role may use system settings as well as business administration. HR and reviewer remain denied, and the `developer` role remains without financial permissions. This update supersedes the older statement above that excluded admins from developer APIs. The system settings panel does not expose credentials or secrets.

@@ -74,6 +74,27 @@ class AccountingOpeningBalanceTest extends TestCase
         $this->assertSame(1, AccountingOpeningBalanceBatch::count());
     }
 
+    public function test_opening_balance_without_approved_financial_setup_returns_actionable_conflict(): void
+    {
+        $fixture = $this->fixture();
+        CompanyFinancialSetupVersion::query()
+            ->where('company_id', $fixture['company']->id)
+            ->delete();
+
+        $this->postJson('/api/accounting/opening-balances', [
+            'fiscal_year_id' => $fixture['year']->id,
+            'lines' => [
+                ['account_id' => $fixture['cash']->id, 'debit_amount' => '1000.00', 'credit_amount' => null],
+                ['account_id' => $fixture['capital']->id, 'debit_amount' => null, 'credit_amount' => '1000.00'],
+            ],
+        ])
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'لا يوجد إعداد مالي معتمد لهذه المنشأة. احفظ الإعداد المالي وراجعه ثم اعتمده، واختر أسلوب ميزان مراجعة افتتاحي قبل إنشاء الدفعة.');
+
+        $this->assertDatabaseCount('accounting_opening_balance_batches', 0);
+        $this->assertDatabaseCount('accounting_journal_entries', 0);
+    }
+
     public function test_unbalanced_foreign_or_unpostable_opening_lines_are_rejected(): void
     {
         $fixture = $this->fixture();

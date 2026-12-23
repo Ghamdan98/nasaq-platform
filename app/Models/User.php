@@ -101,7 +101,11 @@ class User extends Authenticatable
 
     public function hasPermission(string $permission): bool
     {
-        if ($permission === 'manage-system-settings') return $this->status === 'active' && $this->role === 'developer' && $this->hasExplicitPermission($permission);
+        if ($permission === 'manage-system-settings') {
+            return $this->status === 'active'
+                && ($this->role === UserRole::ADMIN->value
+                    || ($this->role === 'developer' && $this->hasExplicitPermission($permission)));
+        }
 
         $membership = $this->companyMembership();
         if ($membership instanceof CompanyMembership) {
@@ -136,14 +140,26 @@ class User extends Authenticatable
                 return [];
             }
 
-            return $this->companyMemberships()
+            $permissions = $this->companyMemberships()
                 ->where('company_id', $token->company_id)
                 ->where('status', 'active')
                 ->first()
                 ?->effectivePermissions() ?? [];
+
+            if ($this->hasPermission('manage-system-settings')) {
+                $permissions[] = 'manage-system-settings';
+            }
+
+            return array_values(array_unique($permissions));
         }
 
         if ($this->role === 'developer') return $this->hasPermission('manage-system-settings') ? ['manage-system-settings'] : [];
-        return array_values(array_filter(UserPermissions::names(), fn ($permission) => $this->hasPermission($permission) && ($permission !== 'adjust_transaction_values' || ! $this->isReviewer())));
+        $permissions = array_values(array_filter(UserPermissions::names(), fn ($permission) => $this->hasPermission($permission) && ($permission !== 'adjust_transaction_values' || ! $this->isReviewer())));
+
+        if ($this->hasPermission('manage-system-settings')) {
+            $permissions[] = 'manage-system-settings';
+        }
+
+        return $permissions;
     }
 }

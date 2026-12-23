@@ -163,6 +163,9 @@ class HrTransactionPersistenceTest extends TestCase
         $transaction = $this->saveFinalSettlement(['employee_loan' => 500]);
         $deduction = $transaction->deductions()->first();
         $this->assertNotNull($deduction);
+        $deduction->id = $transaction->items()->firstOrFail()->id;
+        $deduction->save();
+        $deduction->refresh();
         $this->assertSame($transaction->items()->first()->id, $deduction->id);
 
         $this->actingAs($this->makeUser('admin'), 'sanctum')

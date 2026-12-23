@@ -6,9 +6,10 @@ use Illuminate\Contracts\Console\Kernel;
 require __DIR__.'/../../vendor/autoload.php';
 $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
-$path = config('database.connections.sqlite.database');
-if (config('database.default') !== 'sqlite' || realpath(dirname($path)) !== realpath(storage_path('framework/testing'))) {
-    throw new RuntimeException('Settings E2E setup requires an isolated test database.');
+if (config('database.default') !== 'pgsql'
+    || config('database.connections.pgsql.database') !== 'nasaq_e2e'
+    || ! in_array(config('database.connections.pgsql.host'), ['127.0.0.1', 'localhost'], true)) {
+    throw new RuntimeException('Settings E2E setup requires the isolated local PostgreSQL database nasaq_e2e.');
 }
 $password = getenv('E2E_DEVELOPER_PASSWORD');
 if (! $password || strlen($password) < 12) {

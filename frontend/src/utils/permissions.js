@@ -1,5 +1,5 @@
 export function hasUserPermission(user, permission) {
-  if (permission === 'manage-system-settings') return user?.role === 'developer' && user?.effective_permissions?.includes(permission)
+  if (permission === 'manage-system-settings') return ['admin', 'developer'].includes(user?.role) && user?.effective_permissions?.includes(permission)
   if (user?.role === 'developer') return false
   if (Array.isArray(user?.effective_permissions)) return user.effective_permissions.includes(permission)
   if (user?.role === 'admin') return true

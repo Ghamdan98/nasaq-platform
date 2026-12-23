@@ -11,7 +11,7 @@ class RunSystemBackup extends Command
 {
     protected $signature = 'backup:run';
 
-    protected $description = 'Create an encrypted SQLite and attachments backup, then test restoration in isolation';
+    protected $description = 'Create and validate an encrypted database and attachments backup';
 
     public function handle(SystemBackup $backups): int
     {
@@ -23,8 +23,8 @@ class RunSystemBackup extends Command
         }
         try {
             $report = $backups->create();
-            $this->info('Backup created and restore verified: '.$report['name']);
-            $this->line('Restored files: '.$report['restored_files'].'; database tables: '.count($report['tables']));
+            $this->info('Backup created and validated: '.$report['name']);
+            $this->line('Files: '.$report['restored_files'].'; database tables: '.count($report['tables']));
             Log::info('System backup verified', $report);
 
             return self::SUCCESS;

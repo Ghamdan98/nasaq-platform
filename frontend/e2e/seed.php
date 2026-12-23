@@ -3,7 +3,10 @@
 require __DIR__.'/../../vendor/autoload.php';
 $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
-if (!app()->environment('testing') || !str_ends_with(config('database.connections.sqlite.database'), 'phase6-e2e.sqlite')) {
+if (! app()->environment('testing')
+    || config('database.default') !== 'pgsql'
+    || config('database.connections.pgsql.database') !== 'nasaq_e2e'
+    || ! in_array(config('database.connections.pgsql.host'), ['127.0.0.1', 'localhost'], true)) {
     throw new RuntimeException('Dedicated E2E database required.');
 }
 Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);

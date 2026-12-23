@@ -87,7 +87,9 @@ class HrTransactionExportTest extends TestCase
     public function test_excel_export_includes_manual_adjustment_reason(): void
     {
         $transaction = $this->saveFinal();
-        $this->adjust($transaction, $transaction->items()->first()->id, 1234.5, 'تسوية معتمدة');
+        $item = $transaction->items()->firstOrFail();
+        $this->adjust($transaction, $item->id, 1234.5, 'تسوية معتمدة');
+        $this->assertSame('تسوية معتمدة', $item->fresh()->adjustment_reason);
 
         $response = $this->actingAs($this->owner, 'sanctum')->get($this->url($transaction, 'excel'))->assertOk();
         $rows = $this->loadWorkbook($response->getContent())->getSheetByName('المستحقات')->toArray();
@@ -296,11 +298,11 @@ class HrTransactionExportTest extends TestCase
             ->assertOk();
 
         $this->assertAuditCreated($transaction, 'transaction_printed');
-        $this->assertDatabaseHas('audit_logs', [
-            'action' => 'transaction_printed',
-            'entity_id' => $transaction->id,
-            'new_values_json' => json_encode(['version' => 1]),
-        ]);
+        $audit = AuditLog::query()
+            ->where('action', 'transaction_printed')
+            ->where('entity_id', $transaction->id)
+            ->firstOrFail();
+        $this->assertSame(['version' => 1], $audit->new_values_json);
     }
 
     public function test_print_data_is_not_available_for_missing_transaction(): void

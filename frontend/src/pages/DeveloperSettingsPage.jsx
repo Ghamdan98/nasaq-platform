@@ -22,7 +22,7 @@ export default function DeveloperSettingsPage({ user }) {
   const [auditPage, setAuditPage] = useState(1)
   const [restore, setRestore] = useState(null)
   const [confirmation, setConfirmation] = useState('')
-  const authorized = user?.role === 'developer' && user.effective_permissions?.includes('manage-system-settings')
+  const authorized = ['admin', 'developer'].includes(user?.role) && user.effective_permissions?.includes('manage-system-settings')
   const { cancelPreview } = theme
   useEffect(() => {
     if (!authorized) return

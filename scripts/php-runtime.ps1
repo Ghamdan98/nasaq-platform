@@ -1,5 +1,21 @@
 $ErrorActionPreference = 'Stop'
 $projectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$postgresBin = $null
+$postgresClient = Get-Command pg_dump.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($postgresClient) { $postgresBin = Split-Path $postgresClient.Source }
+if (-not $postgresBin) {
+    $postgresRoot = 'C:\Program Files\PostgreSQL'
+    if (Test-Path -LiteralPath $postgresRoot -PathType Container) {
+        foreach ($installation in (Get-ChildItem -LiteralPath $postgresRoot -Directory | Sort-Object Name -Descending)) {
+            $candidate = Join-Path $installation.FullName 'bin\pg_dump.exe'
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+                $postgresBin = Split-Path $candidate
+                break
+            }
+        }
+    }
+}
+if ($postgresBin) { $env:Path = $postgresBin + ';' + $env:Path }
 $candidates = @($env:NASAQ_PHP, (Get-Command php -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source), 'C:\php84\php.exe', 'C:\xampp\php\php.exe')
 $phpExecutable = $null
 foreach ($candidate in $candidates) {
@@ -19,11 +35,15 @@ try {
     $env:PHP_INI_SCAN_DIR = $previousScanDirectory
 }
 $directives = @()
-foreach ($extension in @('gd', 'zip', 'pdo_sqlite', 'sqlite3', 'sodium')) {
+foreach ($extension in @('gd', 'zip', 'pdo_pgsql', 'sodium')) {
     if ($loadedExtensions -contains $extension) { continue }
     $extensionPath = Join-Path $extensionDirectory "php_$extension.dll"
     if (-not (Test-Path -LiteralPath $extensionPath)) { throw "Required PHP extension is missing: $extension" }
     $directives += 'extension="' + $extensionPath.Replace('\', '/') + '"'
+}
+$sqliteExtension = Join-Path $extensionDirectory 'php_pdo_sqlite.dll'
+if (($loadedExtensions -notcontains 'pdo_sqlite') -and (Test-Path -LiteralPath $sqliteExtension)) {
+    $directives += 'extension="' + $sqliteExtension.Replace('\', '/') + '"'
 }
 $scanDirectory = Join-Path $projectRoot 'storage\framework\php-runtime'
 New-Item -ItemType Directory -Path $scanDirectory -Force | Out-Null

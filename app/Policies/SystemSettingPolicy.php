@@ -8,6 +8,6 @@ class SystemSettingPolicy
 {
     public function manage(User $user): bool
     {
-        return $user->status === 'active' && $user->role === 'developer' && $user->hasExplicitPermission('manage-system-settings');
+        return $user->hasPermission('manage-system-settings');
     }
 }

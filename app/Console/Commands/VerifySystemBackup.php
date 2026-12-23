@@ -9,7 +9,7 @@ class VerifySystemBackup extends Command
 {
     protected $signature = 'backup:verify {name? : Backup filename; defaults to latest}';
 
-    protected $description = 'Test restoration into a temporary isolated directory without changing live data';
+    protected $description = 'Validate backup contents without changing the live database or files';
 
     public function handle(SystemBackup $backups): int
     {
@@ -19,8 +19,8 @@ class VerifySystemBackup extends Command
                 throw new \RuntimeException('No backup found.');
             }
             $report = $backups->verify($name);
-            $this->info('Isolated restore passed: '.$name);
-            $this->line('Restored files: '.$report['restored_files'].'; integrity: '.$report['integrity'].'; foreign keys: '.$report['foreign_keys']);
+            $this->info('Backup validation passed: '.$name);
+            $this->line('Files: '.$report['restored_files'].'; database validation: '.$report['integrity'].'; foreign keys: '.$report['foreign_keys']);
 
             return self::SUCCESS;
         } catch (\Throwable $error) {

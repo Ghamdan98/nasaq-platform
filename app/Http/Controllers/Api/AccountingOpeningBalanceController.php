@@ -61,8 +61,12 @@ class AccountingOpeningBalanceController extends Controller
                 ->where('status', 'approved')
                 ->orderByDesc('version')
                 ->lockForUpdate()
-                ->firstOrFail();
-            abort_unless($setup->status === 'approved', 409, 'اعتمد الإعداد المالي قبل إدخال الأرصدة الافتتاحية.');
+                ->first();
+            abort_unless(
+                $setup,
+                409,
+                'لا يوجد إعداد مالي معتمد لهذه المنشأة. احفظ الإعداد المالي وراجعه ثم اعتمده، واختر أسلوب ميزان مراجعة افتتاحي قبل إنشاء الدفعة.'
+            );
             abort_unless($setup->opening_balance_approach === 'trial_balance', 409, 'اختر أسلوب ميزان المراجعة الافتتاحي في الإعداد المالي.');
             abort_unless($setup->base_currency === 'SAR', 409, 'يدعم الإصدار الأول الأرصدة الافتتاحية بالريال السعودي فقط.');
 

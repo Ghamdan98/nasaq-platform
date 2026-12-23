@@ -5,6 +5,8 @@
 
 ## حالة التنفيذ — 4 ديسمبر 2026
 
+**تحديث المحرك المحلي — 18 ديسمبر 2026:** الملاحظات والأوامر أدناه تصف حالة SQLite التاريخية في 4 ديسمبر. أصبح PostgreSQL المحرك الافتراضي محلياً، واكتملت migrations الـ26 على `nasaq_dev`؛ لا تعاود تشغيل migration قديمة على قاعدة التشغيل دون مراجعة `migrate:status` والهدف أولاً.
+
 - أضيف ترحيل قاعدة البيانات وسجل الدفعة، ونقطة API لإنشاء مسودة قيد افتتاحي بالريال، وشاشة إدخال مرتبطة بالقيود.
 - أصبح قيد الافتتاح مصدرًا مميزًا في التقرير، بحيث يظهر في رصيد أول المدة عند بداية السنة ولا يكرر ضمن حركة الفترة.
 - لم يكتمل تطبيق الترحيل على قاعدة التشغيل: البيئة الحالية فتحت `database/database.sqlite` للقراءة فقط. أبقيت الترحيل معلقًا ولم أغيّر بيانات القاعدة. بعد إتاحة الكتابة، يطبّق المطور الترحيل المحدد قبل استخدام الشاشة:
@@ -12,6 +14,8 @@
   ```powershell
   php artisan migrate --path=database/migrations/2026_12_04_000001_create_accounting_opening_balance_batches.php --force
   ```
+
+  هذا الأمر جزء من سجل 4 ديسمبر فقط؛ في 18 ديسمبر أظهر `migrate:status` أن migrations الـ26 كلها مطبقة على `nasaq_dev`.
 
 - لم تُشغّل اختبارات هذه المرحلة؛ يلزم تشغيلها بعد إتاحة بيئة قاعدة بيانات قابلة للكتابة.
 
@@ -100,3 +104,6 @@
 - تحديث منطق `can_start_posting` و`blocking_reasons` ليعكس الوضع المنفذ فعليًا بدل القيم الثابتة الحالية.
 - إضافة ربط دفاتر العملاء والموردين والبنوك والمخزون قبل ادعاء المصالحة التفصيلية.
 
+# 20 December 2026 — Missing financial setup behavior
+
+Opening balance creation requires a financial setup version with approved status, the `trial_balance` opening balance approach, SAR base currency, and a fiscal year whose start matches the approved setup. If no approved version exists, the API now returns HTTP 409 with an actionable Arabic message instead of the generic `No query results for model` 404. The user must complete review and approval; the service does not create financial policy defaults on their behalf.
