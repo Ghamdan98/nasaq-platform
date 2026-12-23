@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AccountingAccount;
+use App\Models\AccountingPeriod;
 use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\CompanyFinancialSetupVersion;
@@ -210,6 +211,89 @@ class CompanyFinancialSetupTest extends TestCase
             'status' => 'draft',
             'period_frequency' => 'quarterly',
         ]);
+    }
+
+    public function test_posting_readiness_is_consistent_and_requires_open_period_and_postable_account(): void
+    {
+        [$company, , $ownerToken] = $this->companyWithMember();
+        $groupAccount = AccountingAccount::create([
+            'company_id' => $company->id,
+            'code' => '1',
+            'name_ar' => 'الأصول',
+            'category' => 'asset',
+            'is_group' => true,
+            'is_active' => true,
+        ]);
+        $reviewer = User::factory()->create(['role' => 'reviewer', 'status' => 'active']);
+        CompanyMembership::create([
+            'company_id' => $company->id,
+            'user_id' => $reviewer->id,
+            'role' => 'reviewer',
+            'status' => 'active',
+        ]);
+        $reviewerToken = $reviewer->createToken('readiness-review-test');
+        $reviewerToken->accessToken->forceFill(['company_id' => $company->id])->save();
+
+        $this->withToken($ownerToken)
+            ->putJson('/api/company/financial-setup/draft', [
+                'accounting_basis' => 'accrual',
+                'opening_balance_approach' => 'trial_balance',
+                'period_frequency' => 'monthly',
+            ])
+            ->assertOk();
+        Auth::forgetGuards();
+        $this->withToken($reviewerToken->plainTextToken)
+            ->postJson('/api/company/financial-setup/review', ['version' => 1, 'revision' => 1])
+            ->assertOk();
+        Auth::forgetGuards();
+        $this->withToken($ownerToken)
+            ->postJson('/api/company/financial-setup/approve', [
+                'version' => 1,
+                'revision' => 1,
+                'confirmation' => true,
+            ])
+            ->assertOk()
+            ->assertJsonPath('setup.status', 'approved');
+
+        // Only a group account exists: nothing can be posted to.
+        $this->assertReadiness($ownerToken, false, 'chart_of_accounts_not_available');
+
+        AccountingAccount::create([
+            'company_id' => $company->id,
+            'code' => '1100',
+            'name_ar' => 'الصندوق',
+            'category' => 'asset',
+            'parent_account_id' => $groupAccount->id,
+            'is_group' => false,
+            'is_active' => true,
+        ]);
+        $this->assertReadiness($ownerToken, true);
+
+        AccountingPeriod::query()->where('company_id', $company->id)->update(['is_open' => false]);
+        $this->assertReadiness($ownerToken, false, 'no_open_period');
+    }
+
+    private function assertReadiness(string $token, bool $canPost, ?string $reason = null): void
+    {
+        Auth::forgetGuards();
+        $response = $this->withToken($token)
+            ->getJson('/api/company/financial-setup')
+            ->assertOk()
+            ->assertJsonPath('capabilities.can_start_posting', $canPost)
+            ->assertJsonPath('setup.readiness.can_start_posting', $canPost)
+            ->assertJsonPath('capabilities.ledger', $canPost ? 'available' : 'not_ready');
+
+        $reasons = $response->json('setup.readiness.blocking_reasons');
+        // Policy items are warnings only (owner decision 23 Dec 2026).
+        $this->assertContains('reporting_framework_unknown', $response->json('setup.readiness.warnings'));
+        $this->assertNotContains('reporting_framework_unknown', $reasons);
+        if ($reason !== null) {
+            $this->assertContains($reason, $reasons);
+        } else {
+            $this->assertNotContains('chart_of_accounts_not_available', $reasons);
+            $this->assertNotContains('no_open_period', $reasons);
+            $this->assertNotContains('fiscal_periods_not_ready', $reasons);
+        }
     }
 
     public function test_unknown_accounting_basis_can_be_saved_but_not_reviewed_and_posted_settings_are_frozen(): void

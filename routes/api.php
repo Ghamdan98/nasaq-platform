@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AccountingChartImportController;
 use App\Http\Controllers\Api\AccountingJournalEntryController;
 use App\Http\Controllers\Api\AccountingOpeningBalanceController;
+use App\Http\Controllers\Api\AccountingPeriodCloseController;
 use App\Http\Controllers\Api\AccountingReportController;
 use App\Http\Controllers\Api\AccountingSetupController;
 use App\Http\Controllers\Api\AuditLogController;
@@ -57,6 +58,12 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\EnsureUserIsActive::clas
         Route::put('/accounting/fiscal-years/{fiscalYear}', [AccountingSetupController::class, 'updateFiscalYear']);
         Route::post('/accounting/fiscal-years/{fiscalYear}/periods', [AccountingSetupController::class, 'storePeriod']);
         Route::put('/accounting/periods/{period}', [AccountingSetupController::class, 'updatePeriod']);
+        Route::get('/accounting/periods/{periodId}/close-checklist', [AccountingPeriodCloseController::class, 'checklist']);
+        Route::post('/accounting/periods/{periodId}/close-requests', [AccountingPeriodCloseController::class, 'store']);
+        Route::get('/accounting/period-close-requests', [AccountingPeriodCloseController::class, 'index']);
+        Route::post('/accounting/period-close-requests/{requestId}/approve', [AccountingPeriodCloseController::class, 'approve']);
+        Route::post('/accounting/period-close-requests/{requestId}/reject', [AccountingPeriodCloseController::class, 'reject']);
+        Route::post('/accounting/period-close-requests/{requestId}/cancel', [AccountingPeriodCloseController::class, 'cancel']);
         Route::middleware(RequireCompletedCompanySetup::class)->prefix('accounting/journal-entries')->group(function () {
             Route::get('/', [AccountingJournalEntryController::class, 'index']);
             Route::post('/', [AccountingJournalEntryController::class, 'store']);

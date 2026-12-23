@@ -64,6 +64,12 @@ export const createAccountingFiscalYear = body => request('/accounting/fiscal-ye
 export const updateAccountingFiscalYear = (id, body) => request(`/accounting/fiscal-years/${id}`, { method: 'PUT', body })
 export const createAccountingPeriod = (fiscalYearId, body) => request(`/accounting/fiscal-years/${fiscalYearId}/periods`, { method: 'POST', body })
 export const updateAccountingPeriod = (id, body) => request(`/accounting/periods/${id}`, { method: 'PUT', body })
+export const accountingPeriodCloseChecklist = (periodId, action = 'close') => request(`/accounting/periods/${periodId}/close-checklist?action=${encodeURIComponent(action)}`)
+export const accountingPeriodCloseRequests = (status = '') => request(`/accounting/period-close-requests${status ? `?status=${encodeURIComponent(status)}` : ''}`)
+export const createAccountingPeriodCloseRequest = (periodId, body) => request(`/accounting/periods/${periodId}/close-requests`, { method: 'POST', body })
+export const approveAccountingPeriodCloseRequest = (id, body = {}) => request(`/accounting/period-close-requests/${id}/approve`, { method: 'POST', body })
+export const rejectAccountingPeriodCloseRequest = (id, body) => request(`/accounting/period-close-requests/${id}/reject`, { method: 'POST', body })
+export const cancelAccountingPeriodCloseRequest = id => request(`/accounting/period-close-requests/${id}/cancel`, { method: 'POST' })
 export const listAccountingJournalDrafts = (page = 1) => request(`/accounting/journal-entries?page=${page}`)
 export const getAccountingJournalDraft = id => request(`/accounting/journal-entries/${id}`)
 export const createAccountingJournalDraft = body => request('/accounting/journal-entries', { method: 'POST', body })
@@ -130,6 +136,7 @@ async function request(path, { method = 'GET', body, token = authToken() } = {})
     error.status = response.status
     error.errors = payload.errors || {}
     error.details = payload.issues || []
+    error.payload = payload
     throw error
   }
 

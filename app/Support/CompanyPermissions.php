@@ -27,6 +27,8 @@ class CompanyPermissions
             'review_accounting_journals',
             'post_accounting_journals',
             'reverse_accounting_journals',
+            'request_accounting_period_close',
+            'approve_accounting_period_close',
         ],
         'setup_manager' => [
             'view_company_setup',
@@ -38,6 +40,7 @@ class CompanyPermissions
             'view_accounting_journals',
             'manage_accounting_journals',
             'submit_accounting_journals',
+            'request_accounting_period_close',
         ],
         'hr' => [
             'view_company_setup',
@@ -51,6 +54,7 @@ class CompanyPermissions
             'view_accounting_setup',
             'view_accounting_journals',
             'review_accounting_journals',
+            'approve_accounting_period_close',
         ],
         'member' => [
             'view_company_setup',
@@ -60,7 +64,7 @@ class CompanyPermissions
     public static function forRole(string $role): array
     {
         $businessPermissions = match ($role) {
-            'owner' => UserPermissions::names(),
+            'owner' => UserPermissions::automatic(),
             'hr' => UserPermissions::defaults('hr'),
             'reviewer' => UserPermissions::defaults('reviewer'),
             default => [],

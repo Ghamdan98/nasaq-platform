@@ -114,7 +114,9 @@ class User extends Authenticatable
 
         if ($this->role === 'developer') return false;
         if ($this->role === UserRole::ADMIN->value) {
-            return true;
+            // Opt-in permissions are never implied by the admin role; they need an explicit grant.
+            return ! in_array($permission, UserPermissions::OPT_IN, true)
+                || $this->hasExplicitPermission($permission);
         }
 
         if (in_array($permission, $this->denied_permissions_json ?? [], true)) {

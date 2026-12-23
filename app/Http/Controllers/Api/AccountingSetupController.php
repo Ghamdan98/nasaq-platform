@@ -449,7 +449,10 @@ class AccountingSetupController extends Controller
             ],
             'starts_on' => ['sometimes', 'required', 'date_format:Y-m-d'],
             'ends_on' => ['sometimes', 'required', 'date_format:Y-m-d'],
-            'is_open' => ['sometimes', 'required', 'boolean'],
+            // Closing/reopening goes through the period close workflow (request + independent approval).
+            'is_open' => ['prohibited'],
+        ], [
+            'is_open.prohibited' => 'لا يُغيَّر فتح الفترة أو إقفالها من هنا؛ استخدم طلب الإقفال أو إعادة الفتح ليُعتمد من مستخدم مخوّل.',
         ]);
         if ($data === []) {
             throw ValidationException::withMessages(['period' => 'حدد حقلًا واحدًا على الأقل لتحديث الفترة.']);
@@ -464,13 +467,9 @@ class AccountingSetupController extends Controller
                 ->lockForUpdate()
                 ->findOrFail($periodId);
             $year = $period->fiscalYear;
-            if (
-                ! $period->is_open
-                && ! ($data['is_open'] ?? false)
-                && array_intersect(['name', 'starts_on', 'ends_on'], array_keys($data)) !== []
-            ) {
+            if ($period->status !== AccountingPeriod::STATUS_OPEN) {
                 throw ValidationException::withMessages([
-                    'is_open' => 'أعد فتح الفترة قبل تعديل اسمها أو نطاقها الزمني.',
+                    'period' => 'لا تُعدّل فترة مقفلة أو قيد مراجعة الإقفال؛ أعد فتحها عبر طلب معتمد أولًا.',
                 ]);
             }
             $startsOn = $data['starts_on'] ?? $period->starts_on->toDateString();
@@ -606,6 +605,7 @@ class AccountingSetupController extends Controller
             'starts_on' => $period->starts_on->toDateString(),
             'ends_on' => $period->ends_on->toDateString(),
             'is_open' => $period->is_open,
+            'status' => $period->status,
         ];
     }
 

@@ -29,7 +29,8 @@
 |---|---|---|
 | `accounting_accounts` | حساب الشركة، code، أسماء ar/en، category، parent، group/active | FK الشركة؛ فريد `(company_id, code)`؛ فهرس الشركة والأب؛ علاقة ذاتية |
 | `accounting_fiscal_years` | الاسم والبداية والنهاية والحالة | FK الشركة؛ اسم فريد داخل الشركة؛ فهرس الشركة والبداية |
-| `accounting_periods` | السنة والاسم والبداية والنهاية و`is_open` | FK الشركة والسنة؛ الاسم فريد ضمن السنة؛ فهرس الشركة/السنة/البداية |
+| `accounting_periods` | السنة والاسم والبداية والنهاية و`is_open` (علم المنع)، و`status` (`open`/`closing_review`/`closed`) و`closed_at`/`closed_by` منذ 23 ديسمبر 2026 | FK الشركة والسنة؛ الاسم فريد ضمن السنة؛ فهرس الشركة/السنة/البداية |
+| `accounting_period_close_requests` | طلب إقفال/إعادة فتح: `action`، `status` (`pending`/`approved`/`rejected`/`cancelled`)، السبب، لقطة قائمة التحقق عند الطلب والاعتماد، مقدم الطلب والمعتمد، `self_approved`، `request_key` | FK مركب للفترة ضمن الشركة؛ `request_key` فريد للشركة؛ فهرس جزئي فريد: طلب معلّق واحد لكل فترة |
 | `accounting_journal_entries` | UUID والشركة والفترة والتاريخ والوصف والحالة والرقم والمنشئ/المعتمد ومفاتيح التكرار والعكس | FK الشركة والفترة؛ فهارس الحالة/التاريخ والفترة؛ قيود فريدة للأرقام والمفاتيح والمصدر والعكس |
 | `accounting_journal_entry_lines` | بند مرتب وحساب ووصف و`side` و`amount_minor` | FK القيد والحساب والشركة؛ ترتيب فريد؛ فهرس الشركة والحساب |
 | `accounting_journal_entry_status_history` | من/إلى الحالة والسبب والمستخدم | FK الشركة والقيد والمستخدم؛ فهرس القيد/التاريخ |

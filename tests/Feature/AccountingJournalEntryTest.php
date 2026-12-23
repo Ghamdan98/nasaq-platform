@@ -158,16 +158,12 @@ class AccountingJournalEntryTest extends TestCase
         $this->putJson('/api/accounting/periods/'.$fixture['period']->id, ['starts_on' => '2026-01-20'])
             ->assertUnprocessable()
             ->assertJsonValidationErrors('starts_on');
+        // The direct toggle is gone: closing goes through the approved close workflow.
         $this->putJson('/api/accounting/periods/'.$fixture['period']->id, ['is_open' => false])
-            ->assertOk()
-            ->assertJsonPath('period.is_open', false);
-        $periodAudit = AuditLog::query()
-            ->where('entity_type', AccountingPeriod::class)
-            ->where('entity_id', $fixture['period']->id)
-            ->where('action', 'accounting_period_updated')
-            ->firstOrFail();
-        $this->assertTrue($periodAudit->old_values_json['is_open']);
-        $this->assertFalse($periodAudit->new_values_json['is_open']);
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('is_open');
+        $this->assertTrue($fixture['period']->refresh()->is_open);
+        $this->setPeriodStatus($fixture['period'], AccountingPeriod::STATUS_CLOSED);
         $this->postJson('/api/accounting/journal-entries', $payload)
             ->assertUnprocessable()
             ->assertJsonValidationErrors('period_id');
@@ -420,11 +416,11 @@ class AccountingJournalEntryTest extends TestCase
         $fixture = $this->accountingFixture();
         $payload = $this->draftPayload($fixture, '1000.00', '1000.00');
         $entry = $this->postJson('/api/accounting/journal-entries', $payload)->assertCreated()->json('entry');
-        $this->putJson('/api/accounting/periods/'.$fixture['period']->id, ['is_open' => false])->assertOk();
+        $this->setPeriodStatus($fixture['period'], AccountingPeriod::STATUS_CLOSED);
         $this->postJson('/api/accounting/journal-entries/'.$entry['id'].'/submit-review')
             ->assertUnprocessable()
             ->assertJsonValidationErrors('period_id');
-        $this->putJson('/api/accounting/periods/'.$fixture['period']->id, ['is_open' => true])->assertOk();
+        $this->setPeriodStatus($fixture['period'], AccountingPeriod::STATUS_OPEN);
         $this->postJson('/api/accounting/journal-entries/'.$entry['id'].'/submit-review')->assertOk();
 
         $reviewer = User::factory()->create(['role' => 'reviewer', 'status' => 'active']);
@@ -437,8 +433,7 @@ class AccountingJournalEntryTest extends TestCase
             'idempotency_key' => 'INACTIVE-ACCOUNT',
         ])->assertUnprocessable()->assertJsonValidationErrors('lines.0.account_id');
         $fixture['debitAccount']->update(['is_active' => true]);
-        $this->putJson('/api/accounting/periods/'.$fixture['period']->id, ['is_open' => false])
-            ->assertOk();
+        $this->setPeriodStatus($fixture['period'], AccountingPeriod::STATUS_CLOSING_REVIEW);
         $this->postJson('/api/accounting/journal-entries/'.$entry['id'].'/post', [
             'idempotency_key' => 'CLOSED-POST',
         ])->assertUnprocessable()->assertJsonValidationErrors('period_id');
@@ -450,7 +445,7 @@ class AccountingJournalEntryTest extends TestCase
         ])->assertForbidden();
 
         $this->actingAs($this->owner, 'sanctum');
-        $this->putJson('/api/accounting/periods/'.$fixture['period']->id, ['is_open' => true])->assertOk();
+        $this->setPeriodStatus($fixture['period'], AccountingPeriod::STATUS_OPEN);
         $this->postJson('/api/accounting/journal-entries/'.$entry['id'].'/post', [
             'idempotency_key' => 'OPEN-POST',
         ])->assertOk()->assertJsonPath('entry.status', 'posted');
@@ -652,6 +647,13 @@ class AccountingJournalEntryTest extends TestCase
         $this->actingAs($other, 'sanctum');
         $this->get('/api/accounting/journal-entries/'.$entry['id'].'/export/pdf')
             ->assertForbidden();
+    }
+
+    private function setPeriodStatus(AccountingPeriod $period, string $status): void
+    {
+        $period->refresh();
+        $period->applyStatus($status);
+        $period->save();
     }
 
     private function accountingFixture(): array

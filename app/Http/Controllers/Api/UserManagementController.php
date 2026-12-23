@@ -27,7 +27,7 @@ class UserManagementController extends Controller
     {
         $this->access($request);
 
-        return response()->json(['groups' => UserPermissions::groups(), 'roles' => ['admin' => 'مدير النظام', 'hr' => 'موارد بشرية', 'reviewer' => 'مراجع'], 'defaults' => ['admin' => UserPermissions::defaults('admin'), 'hr' => UserPermissions::defaults('hr'), 'reviewer' => UserPermissions::defaults('reviewer')]])->header('Cache-Control', 'no-store');
+        return response()->json(['groups' => UserPermissions::groups(), 'roles' => ['admin' => 'مدير النظام', 'hr' => 'موارد بشرية', 'reviewer' => 'مراجع'], 'defaults' => ['admin' => UserPermissions::defaults('admin'), 'hr' => UserPermissions::defaults('hr'), 'reviewer' => UserPermissions::defaults('reviewer')], 'opt_in' => UserPermissions::optIn()])->header('Cache-Control', 'no-store');
     }
 
     public function index(Request $request)
@@ -69,6 +69,23 @@ class UserManagementController extends Controller
         return $admins;
     }
 
+    /**
+     * Admin always gets the automatic set (not editable) plus any explicitly selected opt-in permission;
+     * other roles get exactly what was selected, or their defaults.
+     */
+    private function selectedPermissions(array $data): array
+    {
+        $defaults = UserPermissions::defaults($data['role']);
+        if ($data['role'] === 'admin') {
+            return array_values(array_unique(array_merge(
+                $defaults,
+                array_intersect($data['permissions'] ?? [], UserPermissions::optIn()),
+            )));
+        }
+
+        return $data['permissions'] ?? $defaults;
+    }
+
     private function attributes(array $data, ?User $existing = null): array
     {
         $attributes = array_intersect_key($data, array_flip(['name', 'email', 'phone', 'role', 'status']));
@@ -77,7 +94,7 @@ class UserManagementController extends Controller
         }
         if (array_key_exists('permissions', $data) || ! $existing || $existing->role !== $data['role'] || $data['role'] === 'admin') {
             $defaults = UserPermissions::defaults($data['role']);
-            $selected = $data['role'] === 'admin' ? $defaults : ($data['permissions'] ?? $defaults);
+            $selected = $this->selectedPermissions($data);
             $attributes['permissions_json'] = array_values(array_diff($selected, $defaults));
             $attributes['denied_permissions_json'] = array_values(array_diff($defaults, $selected));
         }
@@ -133,16 +150,16 @@ class UserManagementController extends Controller
                     default => 'member',
                 };
 
+                // Role defaults replace custom grants; explicitly selected opt-in permissions are kept.
+                $optIn = array_values(array_intersect($this->selectedPermissions($data), UserPermissions::optIn()));
                 foreach ($user->companyMemberships()->where('status', 'active')->where('role', '!=', 'owner')->get() as $membership) {
                     $membership->forceFill([
                         'role' => $allowedMembershipRole,
-                        'permissions_json' => [],
+                        'permissions_json' => $optIn,
                     ])->save();
                 }
             } else {
-                $selected = $data['role'] === 'admin'
-                    ? UserPermissions::defaults('admin')
-                    : ($data['permissions'] ?? UserPermissions::defaults($data['role']));
+                $selected = $this->selectedPermissions($data);
 
                 foreach ($user->companyMemberships()->where('status', 'active')->get() as $membership) {
                     $membership->forceFill([

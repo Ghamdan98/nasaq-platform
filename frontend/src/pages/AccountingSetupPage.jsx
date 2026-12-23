@@ -14,6 +14,7 @@ import {
   updateAccountingPeriod,
 } from '../services/api'
 import { saveDownload } from '../utils/employees'
+import { PeriodCloseAction, PeriodCloseRequestsPanel } from '../components/accounting/PeriodClosePanel'
 import { hasUserPermission } from '../utils/permissions'
 
 const EMPTY_ACCOUNT = {
@@ -264,6 +265,22 @@ export default function AccountingSetupPage({ user }) {
   const [selectedAccountId, setSelectedAccountId] = useState('')
   const selectedAccountRef = useRef(null)
   const canManage = hasUserPermission(user, 'manage_accounting_setup')
+  const [closeRefreshKey, setCloseRefreshKey] = useState(0)
+  const [closeAccess, setCloseAccess] = useState({ canRequest: false, pendingPeriodIds: [] })
+  const onClosePermissions = (permissions, pendingRequests) => setCloseAccess({
+    canRequest: Boolean(permissions?.can_request),
+    pendingPeriodIds: pendingRequests.map(closeRequest => closeRequest.period?.id),
+  })
+  const onPeriodCloseChanged = async text => {
+    setError('')
+    await refresh()
+    setCloseRefreshKey(key => key + 1)
+    setMessage(text)
+  }
+  const onPeriodCloseError = text => {
+    setMessage('')
+    setError(text)
+  }
   const accounts = data?.accounts || EMPTY_ACCOUNT_LIST
   const accountsById = useMemo(() => new Map(accounts.map(account => [String(account.id), account])), [accounts])
   const accountTree = useMemo(() => buildAccountTree(accounts), [accounts])
@@ -547,17 +564,6 @@ export default function AccountingSetupPage({ user }) {
     })
   }
 
-  const togglePeriod = period => {
-    const opening = !period.is_open
-    const action = opening ? 'إعادة فتح' : 'إقفال'
-    if (!window.confirm(`هل تريد ${action} الفترة «${period.name}»؟`)) return
-    run(async () => {
-      await updateAccountingPeriod(period.id, { is_open: opening })
-      await refresh()
-      setMessage(opening ? 'تمت إعادة فتح الفترة.' : 'تم إقفال الفترة.')
-    })
-  }
-
   const cancelAccountEdit = () => {
     setEditingAccount(null)
     setAccountForm(EMPTY_ACCOUNT)
@@ -583,6 +589,14 @@ export default function AccountingSetupPage({ user }) {
 
       {error && <p className="system-alert system-error" role="alert">{error}</p>}
       {message && <p className="system-alert" role="status">{message}</p>}
+      {/* Pending close/reopen requests sit at the top so approvers see them first. */}
+      <PeriodCloseRequestsPanel
+        currentUserId={user?.id}
+        refreshKey={closeRefreshKey}
+        onChanged={onPeriodCloseChanged}
+        onError={onPeriodCloseError}
+        onPermissions={onClosePermissions}
+      />
       {!data && !error && <p className="system-panel" role="status">جارٍ تحميل الإعداد…</p>}
       {data && (
         <>
@@ -986,11 +1000,18 @@ export default function AccountingSetupPage({ user }) {
                 <h4 className="font-bold">الفترات المعرفة</h4>
                 {year.periods.length === 0 ? <p>لا توجد فترات معرفة لهذه السنة.</p> : year.periods.map(period => (
                   <div className="flex flex-wrap items-center justify-between gap-3" key={period.id}>
-                    <p>{period.name} <span dir="ltr">({period.starts_on} — {period.ends_on})</span> · {period.is_open ? 'مفتوحة' : 'مقفلة'}</p>
-                    {canManage && <div className="system-actions">
-                      <button className="system-button" type="button" disabled={busy} onClick={() => togglePeriod(period)}>{period.is_open ? 'إقفال الفترة' : 'إعادة فتحها'}</button>
-                      {period.is_open && <button className="system-button" type="button" disabled={busy} onClick={() => editPeriod(period, year.id)}>تعديل الفترة</button>}
-                    </div>}
+                    <p>{period.name} <span dir="ltr">({period.starts_on} — {period.ends_on})</span></p>
+                    <div className="system-actions">
+                      <PeriodCloseAction
+                        period={period}
+                        canRequest={closeAccess.canRequest}
+                        hasPendingRequest={closeAccess.pendingPeriodIds.includes(period.id)}
+                        busy={busy}
+                        onDone={onPeriodCloseChanged}
+                        onError={onPeriodCloseError}
+                      />
+                      {canManage && (period.status || (period.is_open ? 'open' : 'closed')) === 'open' && <button className="system-button" type="button" disabled={busy} onClick={() => editPeriod(period, year.id)}>تعديل الفترة</button>}
+                    </div>
                   </div>
                 ))}
               </section>

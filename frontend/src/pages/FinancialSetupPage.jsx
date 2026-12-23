@@ -27,6 +27,18 @@ const REPORTS = [
   ['aging', 'أعمار الذمم'],
 ]
 
+const READINESS_LABELS = {
+  financial_setup_not_approved: 'يلزم اعتماد الإعداد المالي.',
+  chart_of_accounts_not_available: 'لا يوجد حساب فرعي نشط قابل للترحيل في دليل الحسابات.',
+  fiscal_periods_not_ready: 'السنة المالية أو فتراتها غير جاهزة.',
+  no_open_period: 'لا توجد فترة مالية مفتوحة لاستقبال القيود.',
+  opening_balance_trial_balance_required: 'يجب اعتماد خطة الأرصدة الافتتاحية كميزان مراجعة.',
+  reporting_framework_unknown: 'إطار التقارير غير محسوم.',
+  reporting_framework_verification_required: 'إطار التقارير يحتاج تحققًا من محاسب مختص.',
+  accounting_basis_unknown: 'أساس التسجيل غير محسوم.',
+  accounting_basis_verification_required: 'أساس التسجيل يحتاج تحققًا من محاسب مختص.',
+}
+
 const STATUS_LABELS = {
   draft: 'مسودة',
   reviewed: 'تمت المراجعة',
@@ -177,7 +189,7 @@ export default function FinancialSetupPage({ onNavigate }) {
     }))
     if (result) setMessage(result.setup?.readiness?.can_start_posting
       ? 'اعتمدت نسخة الإعداد المالي وأُعدّت السنة والفترات. الآن أصبح إنشاء القيود والترحيل متاحًا وفق صلاحيات الحساب.'
-      : 'اعتمدت نسخة الإعداد المالي، لكن يلزم استكمال دليل الحسابات والسنة والفترات قبل الترحيل.')
+      : 'اعتمدت نسخة الإعداد المالي، لكن يلزم استكمال دليل الحسابات والسنة وفترة مفتوحة قبل الترحيل.')
   }
 
   if (loading) return <p className="system-panel" role="status">جارٍ تحميل الإعداد المالي…</p>
@@ -337,20 +349,18 @@ export default function FinancialSetupPage({ onNavigate }) {
           </dl>
           {dirty && <p className="system-alert">هناك تغييرات غير محفوظة. احفظها قبل المراجعة أو الاعتماد.</p>}
           <ul className="list-disc space-y-1 pr-6">
-            {(setup?.readiness?.blocking_reasons || ['financial_setup_not_approved', 'chart_of_accounts_not_available']).map(reason => <li key={reason}>
-              {reason === 'chart_of_accounts_not_available'
-                ? 'لا يوجد دليل حسابات جاهز.'
-                : reason === 'fiscal_periods_not_ready'
-                  ? 'السنة المالية أو فتراتها غير جاهزة.'
-                  : reason === 'opening_balance_trial_balance_required'
-                    ? 'يجب اعتماد خطة الأرصدة الافتتاحية كميزان مراجعة.'
-                    : reason === 'reporting_framework_unknown'
-                      ? 'إطار التقارير غير محسوم.'
-                      : reason === 'accounting_basis_unknown'
-                        ? 'أساس التسجيل غير محسوم.'
-                        : 'يلزم اعتماد الإعداد المالي.'}
-            </li>)}
+            {(setup?.readiness?.blocking_reasons || ['financial_setup_not_approved', 'chart_of_accounts_not_available']).map(reason => (
+              <li key={reason}>{READINESS_LABELS[reason] || READINESS_LABELS.financial_setup_not_approved}</li>
+            ))}
           </ul>
+          {setup?.readiness?.warnings?.length > 0 && (
+            <div className="system-alert">
+              <p className="font-bold">تنبيهات لا تمنع الترحيل، ويُنصح بحسمها مع المحاسب:</p>
+              <ul className="list-disc space-y-1 pr-6">
+                {setup.readiness.warnings.map(warning => <li key={warning}>{READINESS_LABELS[warning] || warning}</li>)}
+              </ul>
+            </div>
+          )}
           <p className="system-alert">اعتماد هذا الإصدار يعني اعتماد بيانات التهيئة فقط؛ لا يعني أن المنشأة جاهزة لبدء الترحيل المحاسبي.</p>
           {canManage && <button type="button" className="system-button system-button-primary" disabled={busy || !dirty} onClick={saveDraft}>حفظ المسودة</button>}
           {setup && canReview && setup.status === 'draft' && (

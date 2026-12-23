@@ -70,28 +70,28 @@ class CompanyFinancialSetupController extends Controller
             ->orderByDesc('version')
             ->first();
 
-        $accountCount = AccountingAccount::query()->where('company_id', $membership->company_id)->count();
-        $yearCount = AccountingFiscalYear::query()->where('company_id', $membership->company_id)->count();
-        $periodCount = AccountingPeriod::query()->where('company_id', $membership->company_id)->count();
+        $state = $this->postingReadiness($membership->company_id, $setup);
 
         return response()->json([
-            'setup' => $setup ? $this->payload($setup) : null,
+            'setup' => $setup ? $this->payload($setup, $state) : null,
             'recommendations' => $this->recommendations(),
             'capabilities' => [
-                'ledger' => $setup?->status === 'approved' && $accountCount > 0 && $yearCount > 0 ? 'available' : 'not_ready',
-                'chart_of_accounts' => $accountCount > 0 ? 'ready' : 'in_preparation',
+                'ledger' => $state['can_start_posting'] ? 'available' : 'not_ready',
+                'chart_of_accounts' => $state['account_count'] > 0 ? 'ready' : 'in_preparation',
                 'opening_balances' => $setup?->status === 'approved'
                     && $setup->opening_balance_approach === 'trial_balance'
-                    && $accountCount > 0
-                    && $yearCount > 0
+                    && $state['postable_account_count'] > 0
+                    && $state['fiscal_year_count'] > 0
                         ? 'ready'
                         : 'not_ready',
                 'tax_calculation' => 'not_available',
                 'electronic_invoicing' => 'not_available',
-                'can_start_posting' => $setup?->status === 'approved' && $accountCount > 0 && $yearCount > 0,
-                'account_count' => $accountCount,
-                'fiscal_year_count' => $yearCount,
-                'period_count' => $periodCount,
+                'can_start_posting' => $state['can_start_posting'],
+                'account_count' => $state['account_count'],
+                'postable_account_count' => $state['postable_account_count'],
+                'fiscal_year_count' => $state['fiscal_year_count'],
+                'period_count' => $state['period_count'],
+                'open_period_count' => $state['open_period_count'],
             ],
         ]);
     }
@@ -515,39 +515,71 @@ class CompanyFinancialSetupController extends Controller
         ];
     }
 
-    private function payload(CompanyFinancialSetupVersion $setup): array
+    /**
+     * Single source for posting readiness, shared by `capabilities` and `setup.readiness`.
+     * Mirrors what the journal workflow enforces: an active postable account and an open period.
+     */
+    private function postingReadiness(string $companyId, ?CompanyFinancialSetupVersion $setup): array
     {
+        $accountCount = AccountingAccount::query()->where('company_id', $companyId)->count();
+        $postableAccountCount = AccountingAccount::query()
+            ->where('company_id', $companyId)
+            ->where('is_group', false)
+            ->where('is_active', true)
+            ->count();
+        $yearCount = AccountingFiscalYear::query()->where('company_id', $companyId)->count();
+        $periodCount = AccountingPeriod::query()->where('company_id', $companyId)->count();
+        $openPeriodCount = AccountingPeriod::query()
+            ->where('company_id', $companyId)
+            ->where('is_open', true)
+            ->count();
+
+        $reasons = [];
+        if ($postableAccountCount === 0) {
+            $reasons[] = 'chart_of_accounts_not_available';
+        }
+        if ($yearCount === 0 || $periodCount === 0) {
+            $reasons[] = 'fiscal_periods_not_ready';
+        } elseif ($openPeriodCount === 0) {
+            $reasons[] = 'no_open_period';
+        }
+        if ($setup?->opening_balance_approach !== 'trial_balance') {
+            $reasons[] = 'opening_balance_trial_balance_required';
+        }
+
+        return [
+            'account_count' => $accountCount,
+            'postable_account_count' => $postableAccountCount,
+            'fiscal_year_count' => $yearCount,
+            'period_count' => $periodCount,
+            'open_period_count' => $openPeriodCount,
+            'structural_blocking_reasons' => $reasons,
+            'can_start_posting' => $setup?->status === 'approved' && $reasons === [],
+        ];
+    }
+
+    private function payload(CompanyFinancialSetupVersion $setup, ?array $state = null): array
+    {
+        $state ??= $this->postingReadiness($setup->company_id, $setup);
         $blockingReasons = [];
         if ($setup->status !== 'approved') {
             $blockingReasons[] = 'financial_setup_not_approved';
         }
+        array_push($blockingReasons, ...$state['structural_blocking_reasons']);
+
+        // Owner decision (23 Dec 2026): unresolved policy items are warnings and do not gate posting readiness.
+        $warnings = [];
         if (($setup->decision_states['reporting_framework'] ?? null) === 'unknown') {
-            $blockingReasons[] = 'reporting_framework_unknown';
+            $warnings[] = 'reporting_framework_unknown';
         } elseif (($setup->decision_states['reporting_framework'] ?? null) === 'verification_required') {
-            $blockingReasons[] = 'reporting_framework_verification_required';
+            $warnings[] = 'reporting_framework_verification_required';
         }
         if ($setup->accounting_basis === 'unknown') {
-            $blockingReasons[] = 'accounting_basis_unknown';
+            $warnings[] = 'accounting_basis_unknown';
         } elseif (($setup->decision_states['accounting_basis'] ?? null) === 'verification_required') {
-            $blockingReasons[] = 'accounting_basis_verification_required';
+            $warnings[] = 'accounting_basis_verification_required';
         }
-        $accountCount = AccountingAccount::query()->where('company_id', $setup->company_id)->count();
-        $yearCount = AccountingFiscalYear::query()->where('company_id', $setup->company_id)->count();
-        $periodCount = AccountingPeriod::query()->where('company_id', $setup->company_id)->count();
-        if ($accountCount === 0) {
-            $blockingReasons[] = 'chart_of_accounts_not_available';
-        }
-        if ($yearCount === 0 || $periodCount === 0) {
-            $blockingReasons[] = 'fiscal_periods_not_ready';
-        }
-        if ($setup->opening_balance_approach !== 'trial_balance') {
-            $blockingReasons[] = 'opening_balance_trial_balance_required';
-        }
-        $canStartPosting = $setup->status === 'approved'
-            && $accountCount > 0
-            && $yearCount > 0
-            && $periodCount > 0
-            && $setup->opening_balance_approach === 'trial_balance';
+        $canStartPosting = $state['can_start_posting'];
 
         $values = $setup->only([
             'id',
@@ -589,6 +621,7 @@ class CompanyFinancialSetupController extends Controller
                 'setup_approved' => $setup->status === 'approved',
                 'can_start_posting' => $canStartPosting,
                 'blocking_reasons' => array_values(array_unique($blockingReasons)),
+                'warnings' => $warnings,
                 'tax_transactions_available' => false,
             ],
         ];
