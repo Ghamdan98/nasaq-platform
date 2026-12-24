@@ -125,3 +125,9 @@ Do not infer product approval from a commit or from code alone. Record confirmed
 - Result: request → soft lock → reviewer approval → closed; sequential block; reopen reason validation; reject with mandatory reason. All behaved as designed, with no console errors. Details in `TESTING.md`.
 - Next action: review and commit the 23 Dec changes; then a permanent Playwright spec once `nasaq_e2e` is provisioned by a DB admin; consider surfacing pending close requests more prominently for approvers.
 - Follow-up: per user request, the pending close-requests panel now sits at the top of the accounting setup page with a pending count; verified in the browser.
+
+## 24 December 2026 — Working-style instructions added to CLAUDE.md
+
+- At the user's request, their working-style instructions (explain before coding and wait for approval; the user writes the accounting core with hints and review; one small step at a time; post-step explanation; non-negotiable accounting rules) were appended verbatim to `CLAUDE.md`, keeping the existing pointer to `AGENTS.md`.
+- Conflict raised and resolved: "do not change files outside the task" vs. `AGENTS.md` handoff updates. User decision: updating the handoff records is a fixed part of every task.
+- Next action: user decides whether to push `accounting/period-close`; future accounting-core work follows the new CLAUDE.md flow (explain → approval → user writes → review).
